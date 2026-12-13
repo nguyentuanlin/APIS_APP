@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Linking,
   Alert,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -21,6 +22,7 @@ const DocumentScreen = () => {
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [list, setList] = useState<VanBanItem[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -41,20 +43,22 @@ const DocumentScreen = () => {
     }
   };
 
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadData();
+    setRefreshing(false);
+  };
+
   const handleOpenFile = async (item: VanBanItem) => {
     try {
       setOpening(item.ID);
-      const url = await documentService.getFileUrl(item.ID);
-      if (!url) {
+      const file = await documentService.getFile(item.ID);
+      if (!file?.url) {
         Alert.alert('Không có file', 'Văn bản này chưa có file đính kèm');
         return;
       }
-      const canOpen = await Linking.canOpenURL(url);
-      if (canOpen) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert('Không thể mở', `URL: ${url}`);
-      }
+      // canOpenURL trả false với https trên Android 11+ khi thiếu khai báo queries → mở thẳng
+      await Linking.openURL(file.url);
     } catch (e: any) {
       Alert.alert('Lỗi', e?.message || 'Không thể mở file');
     } finally {
@@ -74,7 +78,11 @@ const DocumentScreen = () => {
         </View>
       </LinearGradient>
 
-      <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 32 }}>
+      <ScrollView
+        style={styles.body}
+        contentContainerStyle={{ paddingBottom: 32 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
         {error ? (
           <View style={styles.errorBox}>
             <MaterialIcons name="error-outline" size={20} color="#DC2626" />
@@ -82,7 +90,7 @@ const DocumentScreen = () => {
           </View>
         ) : null}
 
-        {loading ? (
+        {loading && !refreshing ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="large" color="#3B82F6" />
             <Text style={styles.loadingText}>Đang tải...</Text>

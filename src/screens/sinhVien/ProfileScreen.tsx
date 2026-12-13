@@ -199,7 +199,33 @@ const ProfileScreen = () => {
 
         {/* Profile Options */}
         <View style={styles.optionsContainer}>
-          <TouchableOpacity 
+          {/* Hồ sơ + thủ tục hành chính (route đăng ký trong App.tsx: ProfileDetail, AdmissionEvidence,
+              OneStopService, CertificateRequest) */}
+          <TouchableOpacity style={styles.optionItem} onPress={() => navigation.navigate('ProfileDetail' as never)}>
+            <MaterialIcons name="edit-note" size={24} color="#6B7280" />
+            <Text style={styles.optionText}>Tự nhập hồ sơ</Text>
+            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.optionItem} onPress={() => navigation.navigate('AdmissionEvidence' as never)}>
+            <MaterialIcons name="folder-shared" size={24} color="#6B7280" />
+            <Text style={styles.optionText}>Minh chứng hồ sơ</Text>
+            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.optionItem} onPress={() => navigation.navigate('OneStopService' as never)}>
+            <MaterialIcons name="how-to-vote" size={24} color="#6B7280" />
+            <Text style={styles.optionText}>Hệ thống một cửa</Text>
+            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.optionItem} onPress={() => navigation.navigate('CertificateRequest' as never)}>
+            <MaterialIcons name="verified" size={24} color="#6B7280" />
+            <Text style={styles.optionText}>Xin giấy xác nhận</Text>
+            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={styles.optionItem}
             onPress={() => {
               // Có thể navigate đến màn hình chi tiết hoặc hiển thị modal

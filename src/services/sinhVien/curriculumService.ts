@@ -30,20 +30,48 @@ export interface KhoiBatBuocItem {
   DAOTAO_KHOIBATBUOC_CHA_ID: string | null;
 }
 
+/** Học phần trong chương trình — cột của pkg_kehoach_thongtin.LayDSKS_DaoTao_HocPhan_CT (giống web) */
 export interface HocPhanItem {
   ID: string;
   DAOTAO_HOCPHAN_ID: string;
+  DAOTAO_TOCHUCCHUONGTRINH_ID?: string;
   DAOTAO_HOCPHAN_MA: string;
   DAOTAO_HOCPHAN_TEN: string;
-  DAOTAO_HOCPHAN_SOTINCHI: number;
-  DAOTAO_HOCPHAN_SOTIET: number;
-  DAOTAO_HOCPHAN_SOTIET_LT: number;
-  DAOTAO_HOCPHAN_SOTIET_TH: number;
-  DAOTAO_KHOIBATBUOC_ID: string;
-  DAOTAO_KHOIBATBUOC_TEN: string;
-  HOCKY_BATDAU: number;
-  HOCKY_KETTHUC: number;
-  PHANLOAI: string;
+  KHOIKIENTHUC?: string;
+  /** Số tín học phần */
+  HOCTRINHAPDUNGHOCTAP?: string | number;
+  /** Số tín học phí */
+  HOCTRINHAPDUNGTINHHOCPHI?: string | number;
+  /** Điều kiện ràng buộc */
+  THONGTINQUANHEHOCPHAN?: string;
+  DAOTAO_THOIGIAN_KEHOACH?: string;
+  DAOTAO_THOIGIAN_THUCTE?: string;
+  LAMONTINHDIEMTHEOCHUONGTRINH?: string;
+  PHANCONGPHAMVIDAMNHIEM_TEN?: string;
+  THUOCTINHHOCPHAN_TEN?: string;
+  THUTU?: string | number;
+}
+
+/** Phân bổ số tiết theo loại (LT/TH…) — pkg_kehoach_thongtin.LayDSKS_DaoTao_HocPhan_CT_PB */
+export interface PhanBoItem {
+  ID?: string;
+  DAOTAO_HOCPHAN_CT_ID?: string;
+  DAOTAO_HOCPHAN_ID?: string;
+  LOAIPHANBO_ID?: string;
+  LOAIPHANBO_MA?: string;
+  LOAIPHANBO_TEN?: string;
+  SOTIET?: string | number;
+}
+
+/** Khối tự chọn — pkg_kehoach_thongtin.LayDSKS_DaoTao_KhoiTuChon_Don */
+export interface KhoiTuChonItem {
+  ID: string;
+  TEN: string;
+  KYHIEU?: string;
+  TONGSOHP?: string | number;
+  TONGSOTC?: string | number;
+  SOHOCPHANQUYDINH?: string | number;
+  SOTINCHIQUYDINH?: string | number;
 }
 
 class CurriculumService {
@@ -217,19 +245,25 @@ class CurriculumService {
       const token = await this.getAuthToken();
       const userId = await this.getUserId();
 
+      // Web: ACTION_SUBJECTS (src/lib/programs.ts fetchProgramSubjects). Trước đây app gọi nhầm
+      // mã ...CFR4RAwPP (= DS phân bổ số tiết) với tham số sai → ra dòng phân bổ, không ra học phần.
       const requestBody = {
         func: 'pkg_kehoach_thongtin.LayDSKS_DaoTao_HocPhan_CT',
         iM: 'AzzSystem',
         strTuKhoa: '',
         strDaoTao_ThoiGian_KH_Id: '',
-        strDaoTao_ToChucCT_Id: toChucCTId,
+        strDaoTao_ThoiGian_TT_Id: '',
+        strThuocTinhHocPhan_Id: '',
+        strPhanCongPhamViDamNhiem_Id: '',
+        strDaoTao_HocPhan_Id: '',
+        strDaoTao_ChuongTrinh_Id: toChucCTId,
         strNguoiThucHien_Id: userId,
         strChucNang_Id: '447511AE19614853B3F46E8F6027E4E8',
         pageIndex: 1,
-        pageSize: 100000,
+        pageSize: 100000000,
       };
 
-      const encryptionKey = 'DSA4BRIKEh4FIC4VIC4eCS4iESkgLx4CFR4RAwPP';
+      const encryptionKey = 'DSA4BRIKEh4FIC4VIC4eCS4iESkgLx4CFQPP';
       
       const response = await fetch(`${API_HOSTS.keHoachChuongTrinh}/KHCT_ThongTin_MH/${encryptionKey}`, {
         method: 'POST',
@@ -269,6 +303,89 @@ class CurriculumService {
       return hocPhanList;
     } catch (error) {
       console.error('[CurriculumService] Error fetching hoc phan:', error);
+      throw error;
+    }
+  }
+
+  /** Gọi 1 hàm KHCT_ThongTin_MH, trả mảng đã giải mã */
+  private async callKhctList<T>(
+    encryptionKey: string,
+    payload: Record<string, unknown>,
+    errorMessage: string,
+  ): Promise<T[]> {
+    const token = await this.getAuthToken();
+    const userId = await this.getUserId();
+    const requestBody = {
+      iM: 'AzzSystem',
+      strNguoiThucHien_Id: userId,
+      strChucNang_Id: '447511AE19614853B3F46E8F6027E4E8',
+      ...payload,
+    };
+    const response = await fetch(`${API_HOSTS.keHoachChuongTrinh}/KHCT_ThongTin_MH/${encryptionKey}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        A: AE(JSON.stringify(requestBody), encryptionKey)
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    const temp = await response.json();
+    if (!temp.Success) {
+      throw new Error(temp.Message || errorMessage);
+    }
+    const decryptedData = AD(temp.Data.B, requestBody.iM);
+    if (!decryptedData) {
+      throw new Error('Không thể giải mã dữ liệu');
+    }
+    const apiData = JSON.parse(decryptedData);
+    return Array.isArray(apiData) ? apiData : (apiData.Data || []);
+  }
+
+  // Phân bổ số tiết theo loại cho toàn chương trình (web: fetchAllAllocations)
+  async getPhanBoList(toChucCTId: string, hocPhanId = ''): Promise<PhanBoItem[]> {
+    try {
+      return await this.callKhctList<PhanBoItem>(
+        'DSA4BRIKEh4FIC4VIC4eCS4iESkgLx4CFR4RAwPP',
+        {
+          func: 'pkg_kehoach_thongtin.LayDSKS_DaoTao_HocPhan_CT_PB',
+          strTuKhoa: '',
+          strDaoTao_HocPhan_Id: hocPhanId,
+          strDaoTao_ToChucCT_Id: toChucCTId,
+          strLoaiPhanBo_Id: '',
+          pageIndex: 1,
+          pageSize: 10000000,
+        },
+        'Lỗi khi lấy phân bổ số tiết',
+      );
+    } catch (error) {
+      console.error('[CurriculumService] Error fetching phan bo:', error);
+      throw error;
+    }
+  }
+
+  // Khối tự chọn (web: fetchOptionalBlocks)
+  async getKhoiTuChonList(toChucCTId: string): Promise<KhoiTuChonItem[]> {
+    try {
+      return await this.callKhctList<KhoiTuChonItem>(
+        'DSA4BRIKEh4FIC4VIC4eCikuKBU0AikuLx4FLi8P',
+        {
+          func: 'pkg_kehoach_thongtin.LayDSKS_DaoTao_KhoiTuChon_Don',
+          strTuKhoa: '',
+          strDaoTao_KTuChon_Don_Cha_Id: '',
+          strDaoTao_ToChucCT_Id: toChucCTId,
+          strLoaiLuaChon_Id: '',
+          pageIndex: 1,
+          pageSize: 100000,
+        },
+        'Lỗi khi lấy danh sách khối tự chọn',
+      );
+    } catch (error) {
+      console.error('[CurriculumService] Error fetching khoi tu chon:', error);
       throw error;
     }
   }

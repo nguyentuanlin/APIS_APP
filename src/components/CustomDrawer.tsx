@@ -16,6 +16,7 @@ import { MaterialIcons, FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../contexts/AuthContext';
+import { screenForStudentMenu, targetForStudentMenu } from '../config/studentRoutes';
 import { scheduleService, StudentInfo } from '../services/sinhVien/scheduleService';
 
 interface CustomDrawerProps {
@@ -325,7 +326,7 @@ const CustomDrawer: React.FC<CustomDrawerProps> = ({ visible, onClose, navigatio
   };
 
   // Map screen names from API
-  const getScreenName = (machucnang: string, duongdanhienthi: string): string | null => {
+  const getScreenName = (machucnang: string, duongdanhienthi: string, duongdanfile?: string): string | null => {
     const screenMap: { [key: string]: string } = {
       'CSV.DASH': 'Home',
       'CSV.TTUC': 'News',
@@ -337,7 +338,7 @@ const CustomDrawer: React.FC<CustomDrawerProps> = ({ visible, onClose, navigatio
       'CSV.HP': 'Finance',
       'CSV.TNHS': 'ProfileDetail',
       'CSV.XHS': 'ViewProfile',
-      'SV.XXN': 'Confirmation',
+      'SV.XXN': 'CertificateRequest', // Xin giấy xác nhận (trước: màn tĩnh Confirmation)
       'CSV.DIRL': 'TrainingScore',
       'CSV.CTHO': 'Curriculum',
       'CSV.DKPC': 'Appeal',
@@ -383,7 +384,23 @@ const CustomDrawer: React.FC<CustomDrawerProps> = ({ visible, onClose, navigatio
       'CCB.NHTL': 'LecturerClassList', // Danh sách người học theo lớp
     };
 
-    return screenMap[machucnang] || null;
+    // Sinh viên: mã chức năng mỗi trường một khác → thử theo đường dẫn trang như cổng SV web mới
+    return screenMap[machucnang] || (!isLecturer ? screenForStudentMenu(duongdanfile, duongdanhienthi) : null) || null;
+  };
+
+  // Mở màn cho một mục menu. Sinh viên: trang cần chế độ riêng (vd "Xem kết quả đăng ký NV" =
+  // màn Nguyện vọng chỉ xem) lấy theo đường dẫn trang trước, rồi mới tới bảng mã chức năng.
+  const openMenuItem = (item: any) => {
+    const special = !isLecturer ? targetForStudentMenu(item.DUONGDANFILE, item.DUONGDANHIENTHI) : null;
+    const screenName =
+      special?.params ? special.screen : getScreenName(item.MACHUCNANG, item.DUONGDANHIENTHI, item.DUONGDANFILE);
+    if (!screenName) {
+      console.log('[CustomDrawer] No mapping for menu:', item.MACHUCNANG, '-', item.TENCHUCNANG);
+      return;
+    }
+    const params = special?.params && special.screen === screenName ? special.params : undefined;
+    handleClose();
+    setTimeout(() => (navigation as any).navigate(screenName, params), 50);
   };
 
   const handleMenuPress = (item: any) => {
@@ -393,24 +410,12 @@ const CustomDrawer: React.FC<CustomDrawerProps> = ({ visible, onClose, navigatio
         [item.ID]: !prev[item.ID],
       }));
     } else {
-      const screenName = getScreenName(item.MACHUCNANG, item.DUONGDANHIENTHI);
-      if (!screenName) {
-        console.log('[CustomDrawer] No mapping for menu:', item.MACHUCNANG, '-', item.TENCHUCNANG);
-        return;
-      }
-      handleClose();
-      setTimeout(() => navigation.navigate(screenName), 50);
+      openMenuItem(item);
     }
   };
 
   const handleSubMenuPress = (subItem: any) => {
-    const screenName = getScreenName(subItem.MACHUCNANG, subItem.DUONGDANHIENTHI);
-    if (!screenName) {
-      console.log('[CustomDrawer] No mapping for submenu:', subItem.MACHUCNANG, '-', subItem.TENCHUCNANG);
-      return;
-    }
-    handleClose();
-    setTimeout(() => navigation.navigate(screenName), 50);
+    openMenuItem(subItem);
   };
 
   const handleLogout = () => {

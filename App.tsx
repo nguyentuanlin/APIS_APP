@@ -57,6 +57,18 @@
   import OneStopServiceScreen from './src/screens/sinhVien/OneStopServiceScreen';
   import OnlinePaymentScreen from './src/screens/sinhVien/OnlinePaymentScreen';
   import DocumentScreen from './src/screens/chung/DocumentScreen';
+  import RegisteredClassesScreen from './src/screens/sinhVien/RegisteredClassesScreen';
+  import TrainingCampusRegistrationScreen from './src/screens/sinhVien/TrainingCampusRegistrationScreen';
+  import AdmissionConfirmationScreen from './src/screens/sinhVien/AdmissionConfirmationScreen';
+  import StudentInfoConfirmationScreen from './src/screens/sinhVien/StudentInfoConfirmationScreen';
+  import UniformRegistrationScreen from './src/screens/sinhVien/UniformRegistrationScreen';
+  import CertificateRequestScreen from './src/screens/sinhVien/CertificateRequestScreen';
+  import AdmissionEvidenceScreen from './src/screens/sinhVien/AdmissionEvidenceScreen';
+  import EventRegistrationScreen from './src/screens/sinhVien/EventRegistrationScreen';
+  import BusRegistrationScreen from './src/screens/sinhVien/BusRegistrationScreen';
+  import MonthlyTicketScreen from './src/screens/sinhVien/MonthlyTicketScreen';
+  import GradeRecognitionV3Screen from './src/screens/sinhVien/GradeRecognitionV3Screen';
+  import ExamSurveyScreen from './src/screens/sinhVien/ExamSurveyScreen';
   import { ActivityIndicator, View, StyleSheet } from 'react-native';
   const Stack = createNativeStackNavigator();
 
@@ -142,6 +154,18 @@
               <Stack.Screen name="ExamRetake" component={ExamRetakeScreen} />
               <Stack.Screen name="OneStopService" component={OneStopServiceScreen} />
               <Stack.Screen name="OnlinePayment" component={OnlinePaymentScreen} />
+              <Stack.Screen name="RegisteredClasses" component={RegisteredClassesScreen} />
+              <Stack.Screen name="TrainingCampusRegistration" component={TrainingCampusRegistrationScreen} />
+              <Stack.Screen name="AdmissionConfirmation" component={AdmissionConfirmationScreen} />
+              <Stack.Screen name="StudentInfoConfirmation" component={StudentInfoConfirmationScreen} />
+              <Stack.Screen name="UniformRegistration" component={UniformRegistrationScreen} />
+              <Stack.Screen name="CertificateRequest" component={CertificateRequestScreen} />
+              <Stack.Screen name="AdmissionEvidence" component={AdmissionEvidenceScreen} />
+              <Stack.Screen name="EventRegistration" component={EventRegistrationScreen} />
+              <Stack.Screen name="BusRegistration" component={BusRegistrationScreen} />
+              <Stack.Screen name="MonthlyTicket" component={MonthlyTicketScreen} />
+              <Stack.Screen name="GradeRecognitionV3" component={GradeRecognitionV3Screen} />
+              <Stack.Screen name="ExamSurvey" component={ExamSurveyScreen} />
               <Stack.Screen name="Document" component={DocumentScreen} />
             </>
             )

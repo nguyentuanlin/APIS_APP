@@ -1019,14 +1019,16 @@ class GradeService {
       // console.log('[GradeService] Getting diem ren luyen...');
       const token = await this.getAuthToken();
       const userId = await this.getUserId();
-      
+      // Web (lib/grades.ts fetchConduct) truyền chương trình đang chọn — trước đây app gửi null
+      const chuongTrinhId = await this.getChuongTrinhId();
+
       // console.log('[GradeService] User ID:', userId.substring(0, 8) + '...');
 
       const requestBody = {
         func: 'pkg_congthongtin_hssv_thongtin.LayKQRenLuyenCaNhan',
         iM: 'AzzSystem',
         strQLSV_NguoiHoc_Id: userId,
-        strDaoTao_ChuongTrinh_Id: null,
+        strDaoTao_ChuongTrinh_Id: chuongTrinhId,
         strChucNang_Id: '458922CCB7064213A3D94F7511852261',
         strNguoiThucHien_Id: userId,
       };

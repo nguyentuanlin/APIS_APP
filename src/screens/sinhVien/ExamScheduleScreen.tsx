@@ -25,6 +25,8 @@ const ExamScheduleScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [examFilter, setExamFilter] = useState<'all' | 'upcoming' | 'passed'>('all');
   const [showSemesterModal, setShowSemesterModal] = useState(false);
+  // Nút "Xem lịch sử" của web → LayDSLichThi_KeHoachThi_LichSu
+  const [history, setHistory] = useState(false);
 
   useEffect(() => {
     loadSemesters();
@@ -34,7 +36,7 @@ const ExamScheduleScreen: React.FC = () => {
     if (selectedSemester) {
       loadExamSchedule();
     }
-  }, [selectedSemester]);
+  }, [selectedSemester, history]);
 
   const loadSemesters = async () => {
     try {
@@ -49,7 +51,7 @@ const ExamScheduleScreen: React.FC = () => {
       }
     } catch (error) {
       console.error('Error loading semesters:', error);
-      Alert.alert('Lỗi', 'Không thể tải danh sách học kỳ');
+      Alert.alert('Lỗi', error instanceof Error && error.message ? error.message : 'Không thể tải danh sách học kỳ');
     } finally {
       setLoading(false);
     }
@@ -58,7 +60,7 @@ const ExamScheduleScreen: React.FC = () => {
   const loadExamSchedule = async () => {
     try {
       setLoading(true);
-      const examData = await examService.getExamSchedule(selectedSemester);
+      const examData = await examService.getExamSchedule(selectedSemester, '', history);
       
       // Sắp xếp theo ngày
       const sortedPersonal = examService.sortExamsByDate(examData.rsLichThiCaNhan);
@@ -68,7 +70,9 @@ const ExamScheduleScreen: React.FC = () => {
       setGeneralExams(sortedGeneral);
     } catch (error) {
       console.error('Error loading exam schedule:', error);
-      Alert.alert('Lỗi', 'Không thể tải lịch thi');
+      setPersonalExams([]);
+      setGeneralExams([]);
+      Alert.alert('Lỗi', error instanceof Error && error.message ? error.message : 'Không thể tải lịch thi');
     } finally {
       setLoading(false);
     }
@@ -150,6 +154,18 @@ const ExamScheduleScreen: React.FC = () => {
           </Text>
         </TouchableOpacity>
       </View>
+      <TouchableOpacity
+        style={styles.historyToggle}
+        onPress={() => setHistory((h) => !h)}
+        disabled={loading}
+      >
+        <MaterialIcons
+          name={history ? 'check-box' : 'check-box-outline-blank'}
+          size={20}
+          color={history ? '#007AFF' : '#9CA3AF'}
+        />
+        <Text style={styles.historyToggleText}>Xem lịch sử</Text>
+      </TouchableOpacity>
     </View>
   );
 
@@ -180,19 +196,28 @@ const ExamScheduleScreen: React.FC = () => {
           <View style={styles.examRow}>
             <Text style={styles.label}>Thời gian:</Text>
             <Text style={styles.value}>
-              {examService.formatExamTime(exam)} ({exam.CATHI})
+              {examService.formatExamTime(exam)}
+              {exam.CATHI ? ` (${exam.CATHI})` : ''}
             </Text>
           </View>
           
           <View style={styles.examRow}>
             <Text style={styles.label}>Hình thức:</Text>
-            <Text style={styles.value}>{exam.DANGKY_LOPHOCPHAN_TEN}</Text>
+            <Text style={styles.value}>{examService.cleanExamForm(exam.DANGKY_LOPHOCPHAN_TEN)}</Text>
           </View>
           
-          {isPersonal && exam.PHONGHOC_MA && (
+          {isPersonal && exam.LANTHI != null && String(exam.LANTHI) !== '' && (
+            <View style={styles.examRow}>
+              <Text style={styles.label}>Lần thi:</Text>
+              <Text style={styles.value}>{String(exam.LANTHI)}</Text>
+            </View>
+          )}
+          
+          {/* Web hiện PHONGHOC_TEN; app cũ chỉ đọc PHONGHOC_MA (có trường không trả) */}
+          {!!(exam.PHONGHOC_TEN || exam.PHONGHOC_MA) && (
             <View style={styles.examRow}>
               <Text style={styles.label}>Phòng thi:</Text>
-              <Text style={[styles.value, styles.roomText]}>{exam.PHONGHOC_MA}</Text>
+              <Text style={[styles.value, styles.roomText]}>{exam.PHONGHOC_TEN || exam.PHONGHOC_MA}</Text>
             </View>
           )}
           
@@ -200,6 +225,15 @@ const ExamScheduleScreen: React.FC = () => {
             <View style={styles.examRow}>
               <Text style={styles.label}>Số báo danh:</Text>
               <Text style={[styles.value, styles.seatNumber]}>{exam.SOBAODANH}</Text>
+            </View>
+          )}
+
+          {isPersonal && !!examService.getExamStatus(exam) && (
+            <View style={styles.examRow}>
+              <Text style={styles.label}>Tình trạng:</Text>
+              <Text style={[styles.value, { color: '#B45309', fontWeight: '600' }]}>
+                {examService.getExamStatus(exam)}
+              </Text>
             </View>
           )}
         </View>
@@ -544,6 +578,16 @@ const styles = StyleSheet.create({
   filterButtons: {
     flexDirection: 'row',
     gap: 10,
+  },
+  historyToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  historyToggleText: {
+    marginLeft: 6,
+    fontSize: 13,
+    color: '#4B5563',
   },
   filterButton: {
     flex: 1,

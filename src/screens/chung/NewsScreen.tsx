@@ -10,10 +10,12 @@ import {
   Image,
   TextInput,
   Modal,
+  Linking,
+  Alert,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { newsService, NewsItem, NewsCategory } from '../../services/chung/newsService';
+import { newsService, NewsItem, NewsCategory, NewsFile } from '../../services/chung/newsService';
 
 const NewsScreen = () => {
   const navigation = useNavigation();
@@ -28,6 +30,8 @@ const NewsScreen = () => {
   const [showDetail, setShowDetail] = useState(false);
   const [comments, setComments] = useState<any[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
+  const [newsFiles, setNewsFiles] = useState<NewsFile[]>([]);
+  const [loadingContent, setLoadingContent] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -77,9 +81,9 @@ const NewsScreen = () => {
       const keyword = searchKeyword.toLowerCase();
       filtered = filtered.filter(
         item =>
-          item.TIEUDE.toLowerCase().includes(keyword) ||
-          item.NOIDUNG.toLowerCase().includes(keyword) ||
-          item.DAOTAO_COCAUTOCHUC_TEN.toLowerCase().includes(keyword)
+          (item.TIEUDE || '').toLowerCase().includes(keyword) ||
+          (item.NOIDUNG || '').toLowerCase().includes(keyword) ||
+          (item.DAOTAO_COCAUTOCHUC_TEN || '').toLowerCase().includes(keyword)
       );
     }
 
@@ -92,6 +96,16 @@ const NewsScreen = () => {
     
     setSelectedNews(news);
     setShowDetail(true);
+    setNewsFiles([]);
+
+    // Nội dung đầy đủ + tệp đính kèm (như web: nội dung lấy theo chi tiết tin, danh sách là dự phòng)
+    setLoadingContent(true);
+    Promise.all([newsService.getNewsContent(news.ID), newsService.getNewsFiles(news.ID)])
+      .then(([content, files]) => {
+        setSelectedNews((cur) => (cur && cur.ID === news.ID && content ? { ...cur, NOIDUNG: content } : cur));
+        setNewsFiles(files);
+      })
+      .finally(() => setLoadingContent(false));
     
     // Thêm lượt xem
     console.log('[NewsScreen] 👁️ Adding view...');
@@ -262,9 +276,33 @@ const NewsScreen = () => {
                 
                 <View style={styles.divider} />
                 
-                <Text style={styles.detailContentText}>
-                  {newsService.stripHtmlAndDecode(selectedNews.NOIDUNG)}
-                </Text>
+                {loadingContent && !selectedNews.NOIDUNG ? (
+                  <ActivityIndicator size="small" color="#3B82F6" style={{ marginVertical: 12 }} />
+                ) : (
+                  <Text style={styles.detailContentText}>
+                    {newsService.stripHtmlAndDecode(selectedNews.NOIDUNG) || 'Tin này chưa có nội dung'}
+                  </Text>
+                )}
+
+                {newsFiles.length > 0 && (
+                  <View style={{ marginTop: 12 }}>
+                    <Text style={styles.commentsSectionTitle}>Tệp đính kèm</Text>
+                    {newsFiles.map((f) => (
+                      <TouchableOpacity
+                        key={f.id || f.url}
+                        style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}
+                        onPress={() =>
+                          Linking.openURL(f.url).catch(() => Alert.alert('Lỗi', 'Không mở được tệp đính kèm'))
+                        }
+                      >
+                        <MaterialIcons name="attach-file" size={16} color="#2563EB" />
+                        <Text style={{ color: '#2563EB', textDecorationLine: 'underline', marginLeft: 4, flex: 1 }}>
+                          {f.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
                 
                 {/* Comments Section */}
                 <View style={styles.commentsSection}>

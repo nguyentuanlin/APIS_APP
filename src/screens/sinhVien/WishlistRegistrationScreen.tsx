@@ -13,7 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import nguyenVongService, {
   KeHoachNguyenVong,
@@ -36,8 +36,16 @@ const COLS = {
 
 type DropdownKind = 'kehoach' | 'kieuhoc' | null;
 
+/**
+ * Tham số điều hướng. `viewOnly: true` = "Xem kết quả đăng ký nguyện vọng" (/congsinhvien/dangkyhoc/xemnv):
+ * kế hoạch lấy từ LayDSKeHoachDangKyNguyenVong2, ẩn danh sách chưa đăng ký và mọi nút Đăng ký / Hủy.
+ */
+export type WishlistRegistrationParams = { viewOnly?: boolean } | undefined;
+
 const WishlistRegistrationScreen = () => {
   const navigation = useNavigation();
+  const route = useRoute<RouteProp<{ WishlistRegistration: WishlistRegistrationParams }, 'WishlistRegistration'>>();
+  const viewOnly = route.params?.viewOnly === true;
 
   const [studentInfo, setStudentInfo] = useState<{
     maso?: string;
@@ -84,14 +92,15 @@ const WishlistRegistrationScreen = () => {
   const loadKeHoach = async () => {
     try {
       setLoadingKeHoach(true);
-      const list = await nguyenVongService.getKeHoach();
+      const list = viewOnly ? await nguyenVongService.getKeHoachXem() : await nguyenVongService.getKeHoach();
       setKeHoachList(list);
       if (list.length > 0) {
         setSelectedKeHoach(list[0]);
         loadKieuHoc(list[0].ID);
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('[NguyenVong] loadKeHoach', e);
+      setError(e?.message || 'Không tải được danh sách kế hoạch');
     } finally {
       setLoadingKeHoach(false);
     }
@@ -122,7 +131,7 @@ const WishlistRegistrationScreen = () => {
         kieuHocId: selectedKieuHoc?.ID || '',
       };
       const [chua, da] = await Promise.all([
-        nguyenVongService.getChuaDangKy(params),
+        viewOnly ? Promise.resolve([] as NguyenVongItem[]) : nguyenVongService.getChuaDangKy(params),
         nguyenVongService.getDaDangKy(params),
       ]);
       setChuaDangKy(chua);
@@ -147,7 +156,9 @@ const WishlistRegistrationScreen = () => {
           onPress: async () => {
             try {
               setBusy(true);
-              const r = await nguyenVongService.dangKy(item, selectedKeHoach.ID);
+              const r = await nguyenVongService.dangKy(item, selectedKeHoach.ID, {
+                kieuHocId: selectedKieuHoc?.ID || '',
+              });
               if (r.Success) {
                 await loadTables();
               } else {
@@ -233,7 +244,7 @@ const WishlistRegistrationScreen = () => {
   const renderRow = (
     item: NguyenVongItem,
     idx: number,
-    onAction: () => void,
+    onAction: (() => void) | null,
     actionLabel: string,
     actionColor: string
   ) => (
@@ -257,15 +268,17 @@ const WishlistRegistrationScreen = () => {
         {item.THUOCKHOIKIENTHUC || '-'}
       </Text>
       <Text style={[styles.cell, { width: COLS.phanKy }]}>{item.THOIGIAN || '-'}</Text>
-      <View style={[styles.cell, styles.cellCenter, { width: COLS.action }]}>
-        <TouchableOpacity
-          style={[styles.actionBtn, { borderColor: actionColor }]}
-          onPress={onAction}
-          disabled={busy}
-        >
-          <Text style={[styles.actionBtnText, { color: actionColor }]}>{actionLabel}</Text>
-        </TouchableOpacity>
-      </View>
+      {onAction && (
+        <View style={[styles.cell, styles.cellBoxCenter, { width: COLS.action }]}>
+          <TouchableOpacity
+            style={[styles.actionBtn, { borderColor: actionColor }]}
+            onPress={onAction}
+            disabled={busy}
+          >
+            <Text style={[styles.actionBtnText, { color: actionColor }]}>{actionLabel}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 
@@ -276,7 +289,9 @@ const WishlistRegistrationScreen = () => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
             <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký nguyện vọng</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            {viewOnly ? 'Kết quả đăng ký nguyện vọng' : 'Đăng ký nguyện vọng'}
+          </Text>
           <View style={styles.backButton} />
         </View>
       </LinearGradient>
@@ -342,25 +357,29 @@ const WishlistRegistrationScreen = () => {
           </View>
         ) : null}
 
-        {/* Chưa đăng ký */}
-        <Text style={styles.sectionTitle}>Danh sách các nguyện vọng chưa đăng ký</Text>
-        {chuaDangKy.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>Chưa có học phần</Text>
-          </View>
-        ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator>
-            <View>
-              {renderTableHeader(true, 'Đăng ký')}
-              {chuaDangKy.map((it, idx) =>
-                renderRow(it, idx, () => handleDangKy(it), 'Đăng ký', '#10B981')
-              )}
-            </View>
-          </ScrollView>
+        {/* Chưa đăng ký — chế độ chỉ xem không hiện (như web xemnv) */}
+        {!viewOnly && (
+          <>
+            <Text style={styles.sectionTitle}>Danh sách các nguyện vọng chưa đăng ký</Text>
+            {chuaDangKy.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>Chưa có học phần</Text>
+              </View>
+            ) : (
+              <ScrollView horizontal showsHorizontalScrollIndicator>
+                <View>
+                  {renderTableHeader(true, 'Đăng ký')}
+                  {chuaDangKy.map((it, idx) =>
+                    renderRow(it, idx, () => handleDangKy(it), 'Đăng ký', '#10B981')
+                  )}
+                </View>
+              </ScrollView>
+            )}
+          </>
         )}
 
         {/* Đã đăng ký */}
-        <Text style={[styles.sectionTitle, { marginTop: 16 }]}>
+        <Text style={[styles.sectionTitle, { marginTop: viewOnly ? 0 : 16 }]}>
           Danh sách các nguyện vọng đã đăng ký
         </Text>
         {daDangKy.length === 0 ? (
@@ -370,9 +389,15 @@ const WishlistRegistrationScreen = () => {
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator>
             <View>
-              {renderTableHeader(true, 'Hủy')}
+              {renderTableHeader(!viewOnly, 'Hủy')}
               {daDangKy.map((it, idx) =>
-                renderRow(it, idx, () => handleHuyDangKy(it), 'Hủy đăng ký', '#DC2626')
+                renderRow(
+                  it,
+                  idx,
+                  viewOnly ? null : () => handleHuyDangKy(it),
+                  'Hủy đăng ký',
+                  '#DC2626'
+                )
               )}
             </View>
           </ScrollView>
@@ -492,6 +517,7 @@ const styles = StyleSheet.create({
   headerRow: { backgroundColor: '#EFF6FF', borderBottomColor: '#BFDBFE' },
   cell: { paddingHorizontal: 10, paddingVertical: 12, fontSize: 13, color: '#111827' },
   cellCenter: { textAlign: 'center' },
+  cellBoxCenter: { alignItems: 'center', justifyContent: 'center' },
   headerCell: { fontWeight: '700', color: '#1E40AF', fontSize: 12 },
   actionBtn: { paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderRadius: 6 },
   actionBtnText: { fontSize: 12, fontWeight: '600' },

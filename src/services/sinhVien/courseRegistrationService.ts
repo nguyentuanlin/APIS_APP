@@ -6,6 +6,40 @@ import { API_HOSTS } from '../../config/apiHosts';
 const DKH_ACTION_DANGKY = 'DKH_DangKyMH/A28OymBAKYlGuRNpI0Dru4WP';
 const DKH_ACTION_HUY = 'DKH_DangKyMH/NAqAfAhhJ8TKh796Kk4zSL9P';
 const DKH_STRVAL_KEY = 'chaolong';
+// Đổi lịch (legacy save_DoiLich) — tên hàm không đổi ở cổng SV mới
+const DKH_ACTION_DOILICH = 'DKH_DangKyMH/ThucHienDoiLichDangKyHoc';
+// Mã chức năng Đăng ký học mà các hàm đọc của app đang dùng
+const CHUCNANG_DKH = '6D01F8288B3146BAA9864693699E6CD0';
+
+function str(v: unknown): string {
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function num(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** legacy pick(a, b): a nếu khác null/'' ngược lại b */
+function pick(a: unknown, b: unknown): string {
+  return a !== null && a !== undefined && a !== '' ? String(a) : str(b);
+}
+
+/** legacy ghepGioPhut: '7','0' → '07:00'; cả hai rỗng → '' */
+function ghepGioPhut(gio: string, phut: string): string {
+  const pad = (x: string) => (x === '' ? '' : x.length < 2 ? `0${x}` : x);
+  const g = pad(gio);
+  const p = pad(phut);
+  if (g === '' && p === '') return '';
+  return `${g || '00'}:${p || '00'}`;
+}
+
+/** Khóa kiểm tra dữ liệu ngẫu nhiên 32 ký tự hex (web dùng crypto.randomUUID bỏ dấu '-') */
+function randomKey(): string {
+  let out = '';
+  for (let i = 0; i < 32; i++) out += Math.floor(Math.random() * 16).toString(16);
+  return out;
+}
 
 // Interfaces
 export interface RegistrationPlan {
@@ -15,6 +49,21 @@ export interface RegistrationPlan {
   NGAYKETTHUC: string;
   TRANGTHAI: number;
   MOTA?: string;
+  MAKEHOACH?: string;
+  /** Giờ:phút bắt đầu / kết thúc trong ngày đầu / ngày cuối (rỗng nếu không khai) */
+  GIOBATDAU?: string;
+  GIOKETTHUC?: string;
+  /** THONGTINTHOIGIANRUTHP — thời gian chỉ rút học phần */
+  THONGTINRUTHP?: string;
+  SOTINCHIDADANGKY?: string;
+  SOTINCHITOIDA?: string;
+  SOTINCHITOITHIEU?: string;
+}
+
+/** Chương trình đào tạo của người học (bước 1 trên web) */
+export interface RegProgram {
+  ID: string;
+  TEN: string;
 }
 
 export interface Course {
@@ -46,6 +95,77 @@ export interface CourseClass {
   DANGKY_KEHOACHDANGKY_ID?: string;
   DAOTAO_HOCPHAN_ID?: string;
   MANHOMLOP?: string;
+  DAOTAO_TOCHUCCHUONGTRINH_ID?: string;
+  THUOCTINHLOP_ID?: string;
+  /** Số lớp thuộc cùng nhóm (lớp chính + lớp TH/TL đi kèm) */
+  SOLOPTHUOCCUNGNHOM?: number;
+}
+
+/** Dòng kết quả đăng ký lớp học phần (PKG_DANGKYHOC_CHUNG6.LayKetQuaDangKyLopHocPhan) */
+export interface RegisteredClass {
+  ID: string;
+  DANGKY_LOPHOCPHAN_ID: string;
+  DANGKY_LOPHOCPHAN_TEN: string;
+  DANGKY_LOPHOCPHAN_MA?: string;
+  DAOTAO_HOCPHAN_ID: string;
+  DAOTAO_HOCPHAN_TEN: string;
+  DAOTAO_TOCHUCCHUONGTRINH_ID?: string;
+  DANGKY_KEHOACHDANGKY_ID?: string;
+  THUHOC_TIETHOC?: string;
+  MANHOMLOP?: string | null;
+  PHISAUKHITRUMIEN?: number | string;
+  SOTINCHIDADANGKY?: number | string;
+  GIANGVIEN?: string;
+  THUOCTINHLOP_ID?: string | null;
+  THUOCTINHLOP_TEN?: string;
+  LOPHOCPHANCHINH?: number | null;
+  SOLUONGDUKIENHOC?: number | string;
+  SOTHUCTEDANGKYHOC?: number | string;
+  NGAYBATDAU?: string;
+  NGAYKETTHUC?: string;
+  THUHOC?: string;
+}
+
+/** Thuộc tính lớp cần chọn thêm trong nhóm (TH / TL …) */
+export interface ClassAttribute {
+  ID: string;
+  TEN: string;
+}
+
+export interface GroupClasses {
+  attributes: ClassAttribute[];
+  classes: CourseClass[];
+}
+
+export interface RegFinanceItem {
+  SOTIEN: number | string;
+  NOIDUNG: string;
+  DAOTAO_THOIGIANDAOTAO: string;
+}
+
+export interface RegFinanceExtra {
+  DANGKY_LOPHOCPHAN_TEN: string;
+  DAOTAO_HOCPHAN_TEN: string;
+  DAOTAO_HOCPHAN_MA: string;
+  TAICHINH_CACKHOANTHU_TEN: string;
+  SOTINCHI: number | string;
+  KIEUHOC_TEN: string;
+  SOTIEN: number | string;
+  PHAMTRAMMIEN: number | string;
+  SOTIENDUOCMIEN: number | string;
+  SOTIENPHAINOP: number | string;
+  DACHUYENKETOAN: boolean;
+}
+
+/** Tình trạng tài chính trong đợt đăng ký (pkg_taichinh_thongtin.LayDSTinhTrangTaiChinhDKH) */
+export interface RegFinance {
+  /** Số dư tài khoản hiện tại (trường Id của phản hồi) */
+  balance: number | string;
+  /** Tổng phát sinh thêm trong đợt */
+  extraSum: number;
+  debts: RegFinanceItem[];
+  surpluses: RegFinanceItem[];
+  extras: RegFinanceExtra[];
 }
 
 export interface StudyDay {
@@ -132,12 +252,72 @@ class CourseRegistrationService {
     }
   }
 
+  /**
+   * Gọi API _MH mã hóa (giống callAzzApi của cổng SV mới). Data.B được giải mã bằng iM.
+   * Trả nguyên phong bì {Success, Message, Data, Id} — KHÔNG ném lỗi khi Success=false.
+   */
+  private async callMH<T>(
+    host: string,
+    action: string,
+    payload: Record<string, unknown>,
+  ): Promise<{ Success: boolean; Message: string; Data: T | null; Id?: unknown }> {
+    const token = await this.getAuthToken();
+    const userId = await this.getUserId();
+    const iM = 'AzzSystem';
+    const body = {
+      iM,
+      strNguoiThucHien_Id: userId,
+      strChucNang_Id: CHUCNANG_DKH,
+      ...payload,
+    };
+    const key = action.substring(action.indexOf('/') + 1);
+    const response = await fetch(`${host}/${action}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ A: AE(JSON.stringify(body), key) }),
+    });
+    if (!response.ok) {
+      return { Success: false, Message: `Không kết nối được hệ thống đăng ký học (HTTP ${response.status})`, Data: null };
+    }
+    const j = await response.json().catch(() => null);
+    if (!j) return { Success: false, Message: 'Không kết nối được hệ thống đăng ký học', Data: null };
+    let data: unknown = j.Data ?? null;
+    if (data && typeof data === 'object' && typeof (data as { B?: unknown }).B === 'string') {
+      const dec = AD((data as { B: string }).B, iM);
+      data = dec ? JSON.parse(dec) : null;
+    }
+    const msg = typeof j.Message === 'string' ? j.Message : j.Message == null ? '' : JSON.stringify(j.Message);
+    return { Success: Boolean(j.Success), Message: msg, Data: data as T | null, Id: j.Id };
+  }
+
+  private failMessage(r: { Message: string }, fallback: string): string {
+    return (r.Message || '').trim() || fallback;
+  }
+
+  /** Bước 1 web: danh sách chương trình đào tạo (PKG_DANGKYHOC_CHUNG1.LayDSChuongTrinh) */
+  async getPrograms(): Promise<RegProgram[]> {
+    const userId = await this.getUserId();
+    const r = await this.callMH<Array<Record<string, unknown>>>(
+      API_HOSTS.quanLyTuyenSinh,
+      'TS_DKH_CHUNG1_MH/DSA4BRICKTQuLyYVMygvKQPP',
+      { func: 'PKG_DANGKYHOC_CHUNG1.LayDSChuongTrinh', strQLSV_NguoiHoc_Id: userId },
+    );
+    if (!r.Success) throw new Error(this.failMessage(r, 'Không tải được chương trình đào tạo'));
+    const rows = Array.isArray(r.Data) ? r.Data : [];
+    return rows
+      .map((p) => ({ ID: str(p.DAOTAO_TOCHUCCHUONGTRINH_ID), TEN: str(p.DAOTAO_TOCHUCCHUONGTRINH_TEN) }))
+      .filter((p) => p.ID);
+  }
+
   // Lấy danh sách kế hoạch đăng ký học
-  async getRegistrationPlans(): Promise<RegistrationPlan[]> {
+  async getRegistrationPlans(programId?: string): Promise<RegistrationPlan[]> {
     try {
       const token = await this.getAuthToken();
       const userId = await this.getUserId();
-      const chuongTrinhId = await this.getChuongTrinhId();
+      const chuongTrinhId = programId || (await this.getChuongTrinhId());
 
       if (!chuongTrinhId) {
         throw new Error('Không xác định được chương trình đào tạo của sinh viên');
@@ -185,6 +365,13 @@ class CourseRegistrationService {
         NGAYKETTHUC: e.NGAYKETTHUC || '',
         TRANGTHAI: e.TRANGTHAI ?? 1,
         MOTA: e.MAKEHOACH ? `${e.MAKEHOACH} - ${e.TENKEHOACH || ''}` : e.MOTA || '',
+        MAKEHOACH: str(e.MAKEHOACH),
+        GIOBATDAU: ghepGioPhut(pick(e.GIODANGKYTRONGNGAYDAU, e.NGAYBATDAU_GIO), pick(e.PHUTDANGKYTRONGNGAYDAU, e.NGAYBATDAU_PHUT)),
+        GIOKETTHUC: ghepGioPhut(pick(e.GIOKETTHUCTRONGNGAYCUOI, e.NGAYKETTHUC_GIO), pick(e.PHUTKETTHUCTRONGNGAYCUOI, e.NGAYKETTHUC_PHUT)),
+        THONGTINRUTHP: str(e.THONGTINTHOIGIANRUTHP),
+        SOTINCHIDADANGKY: str(e.SOTINCHIDADANGKY),
+        SOTINCHITOIDA: str(e.SOTINCHITOIDACHUONGTRINH),
+        SOTINCHITOITHIEU: str(e.SOTINCHITOITHIEUCHUONGTRINH),
       }));
     } catch (error) {
       console.error('[CourseRegistrationService] Error fetching registration plans:', error);
@@ -193,7 +380,7 @@ class CourseRegistrationService {
   }
 
   // Lấy danh sách học phần đang tổ chức
-  async getAvailableCourses(planId: string): Promise<Course[]> {
+  async getAvailableCourses(planId: string, programId?: string): Promise<Course[]> {
     try {
       const token = await this.getAuthToken();
       const userId = await this.getUserId();
@@ -202,7 +389,7 @@ class CourseRegistrationService {
         func: 'pkg_dangkyhoc_chung3.LayDSHocPhanDangToChuc',
         iM: 'AzzSystem',
         strDangKy_KeHoachDangKy_Id: planId,
-        strDaoTao_ChuongTrinh_Id: await this.getChuongTrinhId(),
+        strDaoTao_ChuongTrinh_Id: programId || (await this.getChuongTrinhId()),
         strQLSV_NguoiHoc_Id: userId,
         strNguoiThucHien_Id: userId,
         strChucNang_Id: '6D01F8288B3146BAA9864693699E6CD0',
@@ -242,7 +429,7 @@ class CourseRegistrationService {
   }
 
   // Lấy danh sách lớp học phần
-  async getCourseClasses(planId: string, courseId: string): Promise<CourseClass[]> {
+  async getCourseClasses(planId: string, courseId: string, programId?: string): Promise<CourseClass[]> {
     try {
       const token = await this.getAuthToken();
       const userId = await this.getUserId();
@@ -251,7 +438,7 @@ class CourseRegistrationService {
         func: 'pkg_dangkyhoc_chung4.LayDSLopHocPhanDangToChuc',
         iM: 'AzzSystem',
         strDangKy_KeHoachDangKy_Id: planId,
-        strDaoTao_ChuongTrinh_Id: await this.getChuongTrinhId(),
+        strDaoTao_ChuongTrinh_Id: programId || (await this.getChuongTrinhId()),
         strDaoTao_HocPhan_Id: courseId,
         strQLSV_NguoiHoc_Id: userId,
         strNguoiThucHien_Id: userId,
@@ -298,7 +485,7 @@ class CourseRegistrationService {
   }
 
   // Lấy thứ học theo học phần
-  async getStudyDays(planId: string, courseId: string): Promise<StudyDay[]> {
+  async getStudyDays(planId: string, courseId: string, programId?: string): Promise<StudyDay[]> {
     try {
       const token = await this.getAuthToken();
       const userId = await this.getUserId();
@@ -307,7 +494,7 @@ class CourseRegistrationService {
         func: 'PKG_DANGKYHOC_CHUNG6.LayThuHocTheoHocPhan',
         iM: 'AzzSystem',
         strDangKy_KeHoachDangKy_Id: planId,
-        strDaoTao_ChuongTrinh_Id: await this.getChuongTrinhId(),
+        strDaoTao_ChuongTrinh_Id: programId || (await this.getChuongTrinhId()),
         strDaoTao_HocPhan_Id: courseId,
         strQLSV_NguoiHoc_Id: userId,
         strNguoiThucHien_Id: userId,
@@ -498,162 +685,250 @@ class CourseRegistrationService {
     }
   }
 
-  // Lấy lịch tuần theo lớp học phần
+  /**
+   * Lịch tuần theo lớp học phần (PKG_DANGKYHOC_CHUNG7.LayLichTuanTheoLopHocPhan).
+   * Lỗi thì ném lỗi để màn hình báo — không hiện dữ liệu giả.
+   */
   async getClassSchedule(classId: string): Promise<any[]> {
-    try {
-      const token = await this.getAuthToken();
-      const userId = await this.getUserId();
-
-      const requestBody = {
+    const userId = await this.getUserId();
+    const r = await this.callMH<any[]>(
+      API_HOSTS.quanLyTuyenSinh,
+      'TS_DKH_CHUNG7_MH/DSA4DSgiKRU0IC8VKSQuDS4xCS4iESkgLwPP',
+      {
         func: 'PKG_DANGKYHOC_CHUNG7.LayLichTuanTheoLopHocPhan',
-        iM: 'AzzSystem',
         strDangKy_LopHocPhan_Id: classId,
         strQLSV_NguoiHoc_Id: userId,
-        strNguoiThucHien_Id: userId,
-        strChucNang_Id: '6D01F8288B3146BAA9864693699E6CD0',
-        strKhoaKiemTraDuLieu: '6977c534abfd488899370314628b55ae',
-      };
+        strKhoaKiemTraDuLieu: randomKey(),
+      },
+    );
+    if (!r.Success) throw new Error(this.failMessage(r, 'Không tải được lịch học'));
+    return Array.isArray(r.Data) ? r.Data : [];
+  }
 
-      // Sử dụng endpoint chính xác từ API log
-      const encryptionKey = 'DSA4DSgiKRU0IC8VKSQuDS4xCS4iESkgLwPP';
-      
-      console.log('[CourseRegistrationService] Calling schedule API with classId:', classId);
-      console.log('[CourseRegistrationService] Request body:', requestBody);
-      
-      const response = await fetch(`${API_HOSTS.quanLyTuyenSinh}/TS_DKH_CHUNG7_MH/${encryptionKey}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          A: AE(JSON.stringify(requestBody), encryptionKey)
-        }),
-      });
+  // ====== Kết quả đăng ký / hủy / đổi lịch / nhóm lớp / tài chính (cổng SV mới src/lib/registration.ts) ======
 
-      console.log('[CourseRegistrationService] API Response status:', response.status);
+  /** Kết quả đăng ký lớp học phần của kế hoạch (PKG_DANGKYHOC_CHUNG6.LayKetQuaDangKyLopHocPhan) */
+  async getRegisteredClasses(planId: string, programId?: string): Promise<RegisteredClass[]> {
+    const userId = await this.getUserId();
+    const r = await this.callMH<RegisteredClass[]>(
+      API_HOSTS.xuLyHocVu,
+      'XLHV_DKH_CHUNG6_MH/DSA4CiQ1EDQgBSAvJgo4DS4xCS4iESkgLwPP',
+      {
+        func: 'PKG_DANGKYHOC_CHUNG6.LayKetQuaDangKyLopHocPhan',
+        strDaoTao_ChuongTrinh_Id: programId || (await this.getChuongTrinhId()),
+        strDangKy_KeHoachDangKy_Id: planId,
+        strQLSV_NguoiHoc_Id: userId,
+      },
+    );
+    if (!r.Success) {
+      throw new Error(this.failMessage(r, 'Không kết nối được hệ thống đăng ký học. Vui lòng thử lại.'));
+    }
+    return Array.isArray(r.Data) ? r.Data : [];
+  }
 
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
+  /**
+   * Lớp nhóm (TH/TL…) đi kèm lớp chính có MANHOMLOP — legacy getList_NhomLopHocPhan:
+   *  - attributes = rsThuocTinhLopHocPhan lọc LOPHOCPHANCHINH !== 1 && MANHOMLOP === groupCode
+   *  - classes    = rs bỏ các lớp LOPHOCPHANCHINH === 1
+   */
+  async getGroupClasses(planId: string, courseId: string, groupCode: string, programId?: string): Promise<GroupClasses> {
+    if (!courseId || !groupCode) return { attributes: [], classes: [] };
+    const userId = await this.getUserId();
+    const r = await this.callMH<{
+      rs?: CourseClass[];
+      rsThuocTinhLopHocPhan?: Array<{ THUOCTINHLOP_ID?: string; THUOCTINHLOP_TEN?: string; LOPHOCPHANCHINH?: unknown; MANHOMLOP?: string | null }>;
+    }>(API_HOSTS.dangKyHoc, 'DKH_Chung_MH/DSA4BRINLjEJLiIRKSAvBSAvJhUuAik0IgPP', {
+      func: 'pkg_dangkyhoc_chung.LayDSLopHocPhanDangToChuc',
+      strThuocTinhLop_Id: '',
+      strMaNhomLop: groupCode,
+      dLaLopHocPhanChinh: -1,
+      strQLSV_NguoiHoc_Id: userId,
+      strDaoTao_ChuongTrinh_Id: programId || (await this.getChuongTrinhId()),
+      strDangKy_KeHoachDangKy_Id: planId,
+      strDaoTao_HocPhan_Id: courseId,
+    });
+    if (!r.Success) throw new Error(this.failMessage(r, 'Không tải được danh sách nhóm lớp'));
+    const d = r.Data && typeof r.Data === 'object' ? r.Data : {};
+    const attrs = Array.isArray(d.rsThuocTinhLopHocPhan) ? d.rsThuocTinhLopHocPhan : [];
+    const rows = Array.isArray(d.rs) ? d.rs : [];
+    return {
+      attributes: attrs
+        .filter((a) => num(a.LOPHOCPHANCHINH) !== 1 && str(a.MANHOMLOP) === groupCode)
+        .map((a) => ({ ID: str(a.THUOCTINHLOP_ID), TEN: str(a.THUOCTINHLOP_TEN) })),
+      classes: rows.filter((c) => num(c.LOPHOCPHANCHINH) !== 1),
+    };
+  }
 
-      const temp = await response.json();
-      console.log('[CourseRegistrationService] API Response success:', temp.Success);
-      
-      if (!temp.Success) {
-        throw new Error(temp.Message || 'Lỗi khi lấy lịch học');
-      }
+  /** Các lớp được phép đổi sang (legacy genList_DoiLich: bỏ lớp hiện tại + lớp chính thuộc nhóm) */
+  private async changeOptionsFor(row: RegisteredClass): Promise<CourseClass[]> {
+    const userId = await this.getUserId();
+    const r = await this.callMH<{ rs?: CourseClass[] }>(
+      API_HOSTS.quanLyTuyenSinh,
+      'TS_DKH_CHUNG7_MH/DSA4BRINLjEJLiIRKSAvBSAvJhUuAik0IgPP',
+      {
+        func: 'PKG_DANGKYHOC_CHUNG7.LayDSLopHocPhanDangToChuc',
+        strThuocTinhLop_Id: row.THUOCTINHLOP_ID ?? null,
+        strMaNhomLop: row.MANHOMLOP ?? null,
+        dLaLopHocPhanChinh: row.LOPHOCPHANCHINH === null || row.LOPHOCPHANCHINH === undefined ? -1 : row.LOPHOCPHANCHINH,
+        strQLSV_NguoiHoc_Id: userId,
+        strDaoTao_ChuongTrinh_Id: row.DAOTAO_TOCHUCCHUONGTRINH_ID,
+        strDangKy_KeHoachDangKy_Id: row.DANGKY_KEHOACHDANGKY_ID,
+        strDaoTao_HocPhan_Id: row.DAOTAO_HOCPHAN_ID,
+      },
+    );
+    if (!r.Success) throw new Error(this.failMessage(r, 'Không tải được danh sách lớp'));
+    const rs = r.Data && Array.isArray(r.Data.rs) ? r.Data.rs : [];
+    return rs.filter(
+      (c) =>
+        str(c.ID) !== str(row.DANGKY_LOPHOCPHAN_ID) &&
+        !(num(c.SOLOPTHUOCCUNGNHOM) > 1 && num(c.LOPHOCPHANCHINH) === 1),
+    );
+  }
 
-      const decryptedData = AD(temp.Data.B, requestBody.iM);
-      const apiData = JSON.parse(decryptedData);
-      
-      console.log('[CourseRegistrationService] Schedule data loaded:', Array.isArray(apiData) ? apiData.length : 'Not array');
-      
-      return Array.isArray(apiData) ? apiData : (apiData.Data || []);
+  /** Danh sách lớp để đổi lịch cho dòng đã đăng ký `registeredId` (= ID dòng kết quả đăng ký) */
+  async getChangeOptions(planId: string, registeredId: string, programId?: string): Promise<CourseClass[]> {
+    const rows = await this.getRegisteredClasses(planId, programId);
+    const row = rows.find((x) => str(x.ID) === registeredId);
+    if (!row) throw new Error('Không tìm thấy lớp đã đăng ký');
+    return this.changeOptionsFor(row);
+  }
+
+  /**
+   * Hủy đăng ký theo ID dòng kết quả đăng ký (legacy delete_KeHoachDangKy). Lớp thuộc nhóm
+   * (MANHOMLOP) → hủy toàn bộ các lớp cùng nhóm. Danh sách được tải lại trước khi hủy.
+   */
+  async cancelRegistered(planId: string, registeredId: string, programId?: string): Promise<RegistrationResponse> {
+    try {
+      if (!registeredId) return { Success: false, Message: 'Thiếu tham số' };
+      const rows = await this.getRegisteredClasses(planId, programId);
+      const temp = rows.find((x) => str(x.ID) === registeredId);
+      if (!temp) return { Success: false, Message: 'Không tìm thấy lớp đã đăng ký' };
+      const ids = temp.MANHOMLOP
+        ? rows.filter((e) => e.MANHOMLOP === temp.MANHOMLOP).map((e) => str(e.DANGKY_LOPHOCPHAN_ID))
+        : [str(temp.DANGKY_LOPHOCPHAN_ID)];
+      return this.unregisterCourse(
+        temp.DANGKY_KEHOACHDANGKY_ID || planId,
+        temp.DAOTAO_HOCPHAN_ID,
+        ids,
+        temp.DAOTAO_TOCHUCCHUONGTRINH_ID || programId,
+      );
     } catch (error) {
-      console.error('[CourseRegistrationService] Error fetching class schedule:', error);
-      
-      // Tạm thời return mock data để test UI
-      console.log('[CourseRegistrationService] Using mock schedule data');
-      return this.getMockScheduleData();
+      return { Success: false, Message: error instanceof Error ? error.message : 'Lỗi khi hủy đăng ký học phần' };
     }
   }
 
-  // Mock data để test UI khi API không hoạt động
-  private getMockScheduleData(): any[] {
-    return [
-      {
-        IDSINHVIEN: '7D8931D75395445A89A134636CE3D570',
-        DANGKY_LOPHOCPHAN_ID: '2AAA717C948047B89A01C031D15F7501',
-        TENHOCPHAN: 'Tiếng Nhật 3A',
-        IDHOCPHAN: '4901DE5816C64DEB992EDB7B3526BB49',
-        DANGKY_LOPHOCPHAN_TEN: 'Tiếng Nhật 3A-2-2-25(N01).LT/LT+TH',
-        BAIHOC: null,
-        BUOIHOC: 'CHIỀU',
-        GIANGVIEN: 'Trần Minh Anh',
-        GIANGVIEN_ID: '985988B830A84067A4501B188F7BA933',
-        GIOBATDAU: 13,
-        GIOKETTHUC: 16,
-        IDPHONGHOC: '5f89f07f02684985a5c66759a4cc2040',
-        MAPHONGHOC: 'VPC2-12A03',
-        NGAYBATDAU: '13/04/2026',
-        NGAYHOC: '13/04/2026',
-        NGAYKETTHUC: '19/04/2026',
-        PHONGHOC_TEN: 'VPC2-12A03',
-        PHUTBATDAU: 0,
-        PHUTKETTHUC: 35,
-        SOTIET: 4,
-        TENLOPHOCPHAN: 'Tiếng Nhật 3A-2-2-25(N01).LT/LT+TH',
-        TENPHONGHOC: 'VPC2-12A03',
-        THU: '2',
-        THUHOC: '2 - 13/04/2026',
-        THUOCTINHLOP_ID: '0486dbab65bf4884807e12cecd735b41',
-        THUOCTINH_TEN: 'Lý thuyết/ Lý thuyết kết hợp thực hành',
-        TIETBATDAU: 7,
-        TIETKETTHUC: 10
-      },
-      {
-        IDSINHVIEN: '7D8931D75395445A89A134636CE3D570',
-        DANGKY_LOPHOCPHAN_ID: '2AAA717C948047B89A01C031D15F7501',
-        TENHOCPHAN: 'Tiếng Nhật 3A',
-        IDHOCPHAN: '4901DE5816C64DEB992EDB7B3526BB49',
-        DANGKY_LOPHOCPHAN_TEN: 'Tiếng Nhật 3A-2-2-25(N01).LT/LT+TH',
-        BAIHOC: null,
-        BUOIHOC: 'CHIỀU',
-        GIANGVIEN: 'Nguyễn Thị Anh',
-        GIANGVIEN_ID: '985988B830A84067A4501B188F7BA934',
-        GIOBATDAU: 13,
-        GIOKETTHUC: 16,
-        IDPHONGHOC: '5f89f07f02684985a5c66759a4cc2040',
-        MAPHONGHOC: 'VPC2-12A03',
-        NGAYBATDAU: '15/04/2026',
-        NGAYHOC: '15/04/2026',
-        NGAYKETTHUC: '19/04/2026',
-        PHONGHOC_TEN: 'VPC2-12A03',
-        PHUTBATDAU: 0,
-        PHUTKETTHUC: 35,
-        SOTIET: 4,
-        TENLOPHOCPHAN: 'Tiếng Nhật 3A-2-2-25(N01).LT/LT+TH',
-        TENPHONGHOC: 'VPC2-12A03',
-        THU: '3',
-        THUHOC: '3 - 15/04/2026',
-        THUOCTINHLOP_ID: '0486dbab65bf4884807e12cecd735b41',
-        THUOCTINH_TEN: 'Lý thuyết/ Lý thuyết kết hợp thực hành',
-        TIETBATDAU: 7,
-        TIETKETTHUC: 10
-      },
-      {
-        IDSINHVIEN: '7D8931D75395445A89A134636CE3D570',
-        DANGKY_LOPHOCPHAN_ID: '2AAA717C948047B89A01C031D15F7501',
-        TENHOCPHAN: 'Tiếng Nhật 3A',
-        IDHOCPHAN: '4901DE5816C64DEB992EDB7B3526BB49',
-        DANGKY_LOPHOCPHAN_TEN: 'Tiếng Nhật 3A-2-2-25(N01).LT/LT+TH',
-        BAIHOC: null,
-        BUOIHOC: 'CHIỀU',
-        GIANGVIEN: 'Trình Thị Phương Thảo',
-        GIANGVIEN_ID: '985988B830A84067A4501B188F7BA935',
-        GIOBATDAU: 13,
-        GIOKETTHUC: 16,
-        IDPHONGHOC: '5f89f07f02684985a5c66759a4cc2040',
-        MAPHONGHOC: 'VPC2-12A03',
-        NGAYBATDAU: '17/04/2026',
-        NGAYHOC: '17/04/2026',
-        NGAYKETTHUC: '19/04/2026',
-        PHONGHOC_TEN: 'VPC2-12A03',
-        PHUTBATDAU: 0,
-        PHUTKETTHUC: 35,
-        SOTIET: 4,
-        TENLOPHOCPHAN: 'Tiếng Nhật 3A-2-2-25(N01).LT/LT+TH',
-        TENPHONGHOC: 'VPC2-12A03',
-        THU: '5',
-        THUHOC: '5 - 17/04/2026',
-        THUOCTINHLOP_ID: '0486dbab65bf4884807e12cecd735b41',
-        THUOCTINH_TEN: 'Lý thuyết/ Lý thuyết kết hợp thực hành',
-        TIETBATDAU: 7,
-        TIETKETTHUC: 10
+  /**
+   * Đổi lịch (legacy save_DoiLich). `registeredId` = ID dòng kết quả đăng ký, `newClassId` = lớp đích
+   * (phải nằm trong danh sách đổi lịch lấy lại từ máy chủ).
+   */
+  async changeClass(
+    planId: string,
+    registeredId: string,
+    newClassId: string,
+    programId?: string,
+  ): Promise<RegistrationResponse> {
+    try {
+      if (!registeredId || !newClassId) return { Success: false, Message: 'Thiếu tham số' };
+      const rows = await this.getRegisteredClasses(planId, programId);
+      const obj = rows.find((x) => str(x.ID) === registeredId);
+      if (!obj) return { Success: false, Message: 'Không tìm thấy lớp đã đăng ký' };
+      const opts = await this.changeOptionsFor(obj);
+      if (!opts.some((c) => str(c.ID) === newClassId)) {
+        return { Success: false, Message: 'Lớp học phần không hợp lệ để đổi' };
       }
-    ];
+      const oldId = str(obj.DANGKY_LOPHOCPHAN_ID);
+      let cuIds = oldId;
+      let moiIds = newClassId;
+      if (obj.MANHOMLOP) {
+        // Giữ nguyên logic legacy (kể cả push id lớp cũ cho các lớp khác trong nhóm) để payload khớp web
+        const arrCu: string[] = [];
+        const arrMoi: string[] = [];
+        rows
+          .filter((e) => e.MANHOMLOP === obj.MANHOMLOP)
+          .forEach((e) => {
+            arrCu.push(oldId);
+            arrMoi.push(str(e.DANGKY_LOPHOCPHAN_ID) === oldId ? newClassId : oldId);
+          });
+        cuIds = arrCu.join(',');
+        moiIds = arrMoi.join(',');
+      }
+      const userId = await this.getUserId();
+      const r = await this.saveDangKy(DKH_ACTION_DOILICH, {
+        strQLSV_NguoiHoc_Id: userId,
+        strDaoTao_ChuongTrinh_Id: obj.DAOTAO_TOCHUCCHUONGTRINH_ID,
+        strDangKy_KeHoachDangKy_Id: obj.DANGKY_KEHOACHDANGKY_ID,
+        strDaoTao_HocPhan_Id: obj.DAOTAO_HOCPHAN_ID,
+        strDangKy_LopHocPhan_Cu_Ids: cuIds,
+        strDangKy_LopHocPhan_Moi_Ids: moiIds,
+      });
+      if (r.Success && !r.Message) r.Message = 'Đổi lịch thành công';
+      return r;
+    } catch (error) {
+      return { Success: false, Message: error instanceof Error ? error.message : 'Lỗi khi đổi lịch' };
+    }
   }
+
+  /** Tình trạng tài chính trong đợt đăng ký (số dư + phát sinh thêm) — web sidebar Đăng ký học */
+  async getRegFinance(planId: string, programId?: string): Promise<RegFinance> {
+    const userId = await this.getUserId();
+    type Row = Record<string, unknown>;
+    const r = await this.callMH<{ rsConPhaiNopTrongDotDK?: Row[]; rsConPhaiNopHienTai?: Row[]; rsConDuHienTai?: Row[] }>(
+      API_HOSTS.taiChinh,
+      'TC_ThongTin_MH/DSA4BRIVKC8pFTMgLyYVICgCKSgvKQUKCQPP',
+      {
+        func: 'pkg_taichinh_thongtin.LayDSTinhTrangTaiChinhDKH',
+        strDangKy_KeHoachDangKy_Id: planId,
+        strQLSV_NguoiHoc_Id: userId,
+        strDaoTao_ChuongTrinh_Id: programId || (await this.getChuongTrinhId()),
+      },
+    );
+    if (!r.Success || !r.Data || typeof r.Data !== 'object') {
+      throw new Error(this.failMessage(r, 'Chưa có thông tin tài chính trong đợt đăng ký này'));
+    }
+    const d = r.Data;
+    const inPeriod = Array.isArray(d.rsConPhaiNopTrongDotDK) ? d.rsConPhaiNopTrongDotDK : [];
+    const mapItem = (e: Row): RegFinanceItem => ({
+      SOTIEN: str(e.SOTIEN),
+      NOIDUNG: str(e.NOIDUNG),
+      DAOTAO_THOIGIANDAOTAO: str(e.DAOTAO_THOIGIANDAOTAO),
+    });
+    return {
+      balance: str(r.Id),
+      extraSum: inPeriod.reduce((acc, e) => acc + num(e.SOTIEN), 0),
+      debts: (Array.isArray(d.rsConPhaiNopHienTai) ? d.rsConPhaiNopHienTai : []).map(mapItem),
+      surpluses: (Array.isArray(d.rsConDuHienTai) ? d.rsConDuHienTai : []).map(mapItem),
+      extras: inPeriod.map((e) => ({
+        DANGKY_LOPHOCPHAN_TEN: str(e.DANGKY_LOPHOCPHAN_TEN),
+        DAOTAO_HOCPHAN_TEN: str(e.DAOTAO_HOCPHAN_TEN),
+        DAOTAO_HOCPHAN_MA: str(e.DAOTAO_HOCPHAN_MA),
+        TAICHINH_CACKHOANTHU_TEN: str(e.TAICHINH_CACKHOANTHU_TEN),
+        SOTINCHI: str(e.SOTINCHI),
+        KIEUHOC_TEN: str(e.KIEUHOC_TEN),
+        SOTIEN: str(e.SOTIEN),
+        PHAMTRAMMIEN: str(e.PHAMTRAMMIEN),
+        SOTIENDUOCMIEN: str(e.SOTIENDUOCMIEN),
+        SOTIENPHAINOP: str(e.SOTIENPHAINOP),
+        DACHUYENKETOAN: Boolean(e.DACHUYENKETOAN),
+      })),
+    };
+  }
+
+  /** Lớp có lớp nhóm đi kèm phải chọn thêm (legacy: SOLOPTHUOCCUNGNHOM > 1, hoặc ≠ 1 mà có mã nhóm) */
+  hasGroup(c: Pick<CourseClass, 'SOLOPTHUOCCUNGNHOM' | 'MANHOMLOP'>): boolean {
+    const n = num(c.SOLOPTHUOCCUNGNHOM);
+    return n > 1 || (n !== 1 && !!c.MANHOMLOP);
+  }
+
+  /** Tiền dạng chuỗi/số → '1.500.000 đ'; rỗng → '0 đ' */
+  formatMoney(v: unknown): string {
+    if (v === '' || v === null || v === undefined || v === 'null') return '0 đ';
+    const n = Number(v);
+    if (!Number.isFinite(n)) return String(v);
+    const neg = n < 0;
+    const digits = String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return `${neg ? '-' : ''}${digits} đ`;
+  }
+
   formatCurrency(amount: number): string {
     return new Intl.NumberFormat('vi-VN', {
       style: 'currency',

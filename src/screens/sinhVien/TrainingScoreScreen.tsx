@@ -9,15 +9,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, NavigationProp, ParamListBase } from '@react-navigation/native';
 import { Text } from 'react-native';
 import trainingScoreService, { KeHoachItem } from '../../services/sinhVien/trainingScoreService';
 
 const TrainingScoreScreen = () => {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const [loading, setLoading] = useState(true);
   const [keHoachList, setKeHoachList] = useState<KeHoachItem[]>([]);
-  const [isCompleted, setIsCompleted] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     loadData();
@@ -26,12 +26,16 @@ const TrainingScoreScreen = () => {
   const loadData = async () => {
     try {
       setLoading(true);
+      setLoadError('');
       const keHoach = await trainingScoreService.getKeHoachList();
-      
       setKeHoachList(keHoach);
-      setIsCompleted(true);
     } catch (error) {
       console.error('Error loading training score data:', error);
+      setLoadError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Không lấy được danh sách kế hoạch rèn luyện. Vui lòng thử lại sau.',
+      );
     } finally {
       setLoading(false);
     }
@@ -74,27 +78,24 @@ const TrainingScoreScreen = () => {
         {/* Status Card */}
         <View style={styles.statusCard}>
           <View style={styles.statusIconContainer}>
-            <MaterialIcons 
-              name={isCompleted ? "check-circle" : "info"} 
-              size={48} 
-              color={isCompleted ? "#10B981" : "#F59E0B"} 
+            <MaterialIcons
+              name={loadError ? 'error-outline' : 'info'}
+              size={48}
+              color={loadError ? '#DC2626' : '#3B82F6'}
             />
           </View>
           <Text style={styles.statusTitle}>
-            {isCompleted ? 'Đã hoàn thành đánh giá' : 'Chưa hoàn thành đánh giá'}
+            {loadError ? 'Không tải được kế hoạch' : 'Tự đánh giá điểm rèn luyện'}
           </Text>
           <Text style={styles.statusSubtitle}>
-            {isCompleted 
-              ? 'Bạn đã hoàn thành đánh giá rèn luyện.'
-              : 'Vui lòng hoàn thành đánh giá rèn luyện.'
-            }
+            {loadError || 'Chọn kế hoạch để xem phiếu, tự đánh giá và lưu điểm.'}
           </Text>
         </View>
 
         {/* Ke Hoach List */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Danh sách kế hoạch</Text>
-          
+
           {keHoachList.length === 0 ? (
             <View style={styles.emptyCard}>
               <MaterialIcons name="inbox" size={48} color="#D1D5DB" />
@@ -102,11 +103,11 @@ const TrainingScoreScreen = () => {
             </View>
           ) : (
             keHoachList.map((item) => (
-              <TouchableOpacity 
-                key={item.ID} 
+              <TouchableOpacity
+                key={item.ID}
                 style={styles.keHoachCard}
                 onPress={() => {
-                  navigation.navigate('TrainingScoreDetail' as never, { keHoach: item } as never);
+                  navigation.navigate('TrainingScoreDetail', { keHoach: item });
                 }}
               >
                 <View style={styles.keHoachHeader}>
@@ -115,24 +116,28 @@ const TrainingScoreScreen = () => {
                   </View>
                   <View style={styles.keHoachInfo}>
                     <Text style={styles.keHoachTitle}>{item.TEN}</Text>
-                    <Text style={styles.keHoachMeta}>Mã: {item.MA}</Text>
+                    {!!item.MA && <Text style={styles.keHoachMeta}>Mã: {item.MA}</Text>}
                   </View>
                   <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
                 </View>
 
                 <View style={styles.keHoachDetails}>
+                  {!!(item.TUNGAY || item.DENNGAY) && (
                   <View style={styles.detailRow}>
                     <MaterialIcons name="calendar-today" size={16} color="#6B7280" />
                     <Text style={styles.detailText}>
                       Từ {item.TUNGAY} đến {item.DENNGAY}
                     </Text>
                   </View>
+                  )}
+                  {!!item.DAOTAO_THOIGIANDAOTAO_NAM && (
                   <View style={styles.detailRow}>
                     <MaterialIcons name="school" size={16} color="#6B7280" />
                     <Text style={styles.detailText}>
                       Năm học {item.DAOTAO_THOIGIANDAOTAO_NAM} - Kỳ {item.DAOTAO_THOIGIANDAOTAO_KY}
                     </Text>
                   </View>
+                  )}
                 </View>
               </TouchableOpacity>
             ))

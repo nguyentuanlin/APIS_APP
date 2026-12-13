@@ -70,11 +70,12 @@ class NguyenVongService {
 
   private async postEncrypted<T = any>(
     encryptionKey: string,
-    body: Record<string, any>
+    body: Record<string, any>,
+    controller = 'DKH_NguyenVong_MH'
   ): Promise<T | null> {
     const token = await this.getAuthToken();
     const requestBody = { iM: 'AzzSystem', ...body };
-    const url = `${API_HOSTS.dangKyHoc}/DKH_NguyenVong_MH/${encryptionKey}`;
+    const url = `${API_HOSTS.dangKyHoc}/${controller}/${encryptionKey}`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -127,6 +128,28 @@ class NguyenVongService {
         strQLSV_NguoiHoc_Id: userId,
         strNguoiThucHien_Id: userId,
       }
+    );
+    if (!data) return [];
+    return Array.isArray(data) ? data : data.Data || [];
+  }
+
+  /**
+   * Kế hoạch cho chế độ chỉ xem "Xem kết quả đăng ký nguyện vọng" (/congsinhvien/dangkyhoc/xemnv):
+   * web cũ (nguyenvong.js:613) đổi action thành DKH_NguyenVong/LayDSKeHoachDangKyNguyenVong2, giữ
+   * nguyên func/iM (vẫn mã hóa "A", khóa = phần sau dấu "/").
+   */
+  async getKeHoachXem(): Promise<KeHoachNguyenVong[]> {
+    const userId = await this.getUserId();
+    const chuongTrinhId = await this.getChuongTrinhId();
+    const data = await this.postEncrypted<any>(
+      'LayDSKeHoachDangKyNguyenVong2',
+      {
+        func: 'pkg_dangky_nguyenvong.LayDSKeHoachDangKyNguyenVong',
+        strDaoTao_ChuongTrinh_Id: chuongTrinhId,
+        strQLSV_NguoiHoc_Id: userId,
+        strNguoiThucHien_Id: userId,
+      },
+      'DKH_NguyenVong'
     );
     if (!data) return [];
     return Array.isArray(data) ? data : data.Data || [];
@@ -192,7 +215,15 @@ class NguyenVongService {
     return Array.isArray(data) ? data : data.Data || [];
   }
 
-  async dangKy(item: NguyenVongItem, keHoachId: string) {
+  /**
+   * Đăng ký 1 nguyện vọng. `opts` (tùy chọn) bổ sung các tham số web mới gửi kèm:
+   * kiểu học, quy mô lớp, mô hình học (rỗng nếu không chọn) và điểm của dòng học phần.
+   */
+  async dangKy(
+    item: NguyenVongItem,
+    keHoachId: string,
+    opts?: { kieuHocId?: string; quyMoLopId?: string; moHinhHocId?: string }
+  ) {
     const userId = await this.getUserId();
     const chuongTrinhId = await this.getChuongTrinhId();
     return this.postRaw('BSAvJgo4DyY0OCQvFy4vJgPP', {
@@ -203,6 +234,10 @@ class NguyenVongService {
       strDangKy_KeHoachDangKy_Id: keHoachId,
       strDaoTao_HocPhan_Id: item.DAOTAO_HOCPHAN_ID,
       strDanhGia_Id: item.DANHGIA_ID || '',
+      strKieuHoc_Id: opts?.kieuHocId || '',
+      strQuyMoLop_Id: opts?.quyMoLopId || '',
+      strMoHinhHoc_Id: opts?.moHinhHocId || '',
+      strDiem: item.DIEM === null || item.DIEM === undefined ? '' : String(item.DIEM),
     });
   }
 

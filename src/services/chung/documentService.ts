@@ -10,7 +10,10 @@ export interface VanBanItem {
 }
 
 export interface VanBanFile {
+  ID?: string;
   FILEMINHCHUNG?: string;
+  DUONGDAN?: string;
+  TENHIENTHI?: string;
   TEN?: string;
 }
 
@@ -38,8 +41,10 @@ class DocumentService {
       func: 'pkg_tintuc.LayDSTinTuc_VanBan',
       iM: 'AzzSystem',
       strNguoiThucHien_Id: userId,
+      strChucNang_Id: '',
       strLoaiVanBan_Id: '',
     };
+    // TS_TinTuc_MH: tiền tố TS → quanlytuyensinhapi (như actionToUrl của web)
     const response = await fetch(
       `${API_HOSTS.quanLyTuyenSinh}/TS_TinTuc_MH/${encryptionKey}`,
       {
@@ -53,9 +58,17 @@ class DocumentService {
         }),
       }
     );
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      throw new Error(
+        response.status === 401 || response.status === 403
+          ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+          : `Máy chủ trường trả lỗi (HTTP ${response.status})`
+      );
+    }
     const temp = await response.json();
-    if (!temp.Success) throw new Error(temp.Message || 'Success=false');
+    if (!temp.Success) throw new Error(temp.Message || 'Không lấy được danh sách văn bản');
+    // Data có thể đã mã hoá (Data.B) hoặc là mảng thường
+    if (Array.isArray(temp.Data)) return temp.Data;
     if (!temp.Data?.B) return [];
     const decrypted = AD(temp.Data.B, requestBody.iM);
     if (!decrypted) return [];
@@ -63,10 +76,14 @@ class DocumentService {
     return Array.isArray(apiData) ? apiData : apiData.Data || [];
   }
 
-  async getFileUrl(vanBanId: string): Promise<string | null> {
+  /**
+   * Tệp đính kèm đầu tiên của văn bản — GET TT_Files/LayDanhSach (tiền tố TT → tintucapi như web;
+   * trước đây gọi nhầm quanlytuyensinhapi → 404). Đường dẫn = FILEMINHCHUNG || DUONGDAN, ghép gốc upload.
+   */
+  async getFile(vanBanId: string): Promise<{ url: string; name: string } | null> {
     try {
       const token = await this.getAuthToken();
-      const url = `${API_HOSTS.quanLyTuyenSinh}/TT_Files/LayDanhSach?strDuLieu_Id=${vanBanId}`;
+      const url = `${API_HOST}/tintucapi/api/TT_Files/LayDanhSach?strDuLieu_Id=${encodeURIComponent(vanBanId)}`;
       const response = await fetch(url, {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}` },
@@ -74,14 +91,21 @@ class DocumentService {
       if (!response.ok) return null;
       const json = await response.json();
       if (!json.Success) return null;
-      const files: VanBanFile[] = json.Data || [];
-      if (files.length === 0 || !files[0].FILEMINHCHUNG) return null;
-      // Full URL = host + /upload + FILEMINHCHUNG path
-      return `${API_HOST}/upload/${files[0].FILEMINHCHUNG}`;
+      const files: VanBanFile[] = Array.isArray(json.Data) ? json.Data : [];
+      if (files.length === 0) return null;
+      const f = files[0];
+      const raw = String(f.FILEMINHCHUNG || f.DUONGDAN || '').trim();
+      if (!raw) return null;
+      const fileUrl = /^https?:\/\//i.test(raw) ? raw : `${API_HOSTS.upload}/${raw.replace(/^\/+/, '')}`;
+      return { url: fileUrl, name: f.TENHIENTHI || raw.split('/').pop() || '' };
     } catch (e) {
-      console.warn('[Document] getFileUrl error:', e);
+      console.warn('[Document] getFile error:', e);
       return null;
     }
+  }
+
+  async getFileUrl(vanBanId: string): Promise<string | null> {
+    return (await this.getFile(vanBanId))?.url ?? null;
   }
 }
 

@@ -5,13 +5,38 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
+  Modal,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { Text } from 'react-native';
-import appealService, { ThoiGianItem, PhucKhaoItem } from '../../services/sinhVien/appealService';
+import appealService, {
+  ThoiGianItem,
+  PhucKhaoItem,
+  LichSuPhucKhaoItem,
+  PhucKhaoPhase,
+  phaseOf,
+  canRegister,
+  canCancel,
+} from '../../services/sinhVien/appealService';
+
+const PHASE_LABEL: Record<Exclude<PhucKhaoPhase, 'unknown'>, { label: string; color: string }> = {
+  result: { label: 'Đã có kết quả phúc khảo', color: '#7C3AED' },
+  registered: { label: 'Đã đăng ký phúc khảo', color: '#10B981' },
+  expired: { label: 'Hết hạn đăng ký', color: '#6B7280' },
+  open: { label: 'Đang mở đăng ký', color: '#2563EB' },
+  upcoming: { label: 'Chưa mở đăng ký', color: '#D97706' },
+};
+
+const formatFee = (v: string | number | undefined): string => {
+  if (v === undefined || v === null || v === '') return '';
+  const n = Number(v);
+  return Number.isFinite(n) ? `${n.toLocaleString('vi-VN')} đ` : String(v);
+};
 
 const AppealScreen = () => {
   const navigation = useNavigation();
@@ -21,6 +46,13 @@ const AppealScreen = () => {
   const [phucKhaoList, setPhucKhaoList] = useState<PhucKhaoItem[]>([]);
   const [loadingPhucKhao, setLoadingPhucKhao] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
+  // Hộp đăng ký / hủy phúc khảo (giống reexam-modal của web)
+  const [modalItem, setModalItem] = useState<PhucKhaoItem | null>(null);
+  const [reason, setReason] = useState('');
+  const [history, setHistory] = useState<LichSuPhucKhaoItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     loadThoiGian();
@@ -29,9 +61,8 @@ const AppealScreen = () => {
   const loadThoiGian = async () => {
     try {
       setLoading(true);
-      const data = await appealService.getThoiGianList();
-      // Filter out duplicate periods - only keep main periods (without comma)
-      const filteredData = data.filter(item => !item.THOIGIAN.includes(','));
+      // Giữ nguyên mọi thời gian như web (kể cả dạng có đợt "2025_2026_1,2")
+      const filteredData = await appealService.getThoiGianList();
       setThoiGianList(filteredData);
       
       // Auto select first item
@@ -41,6 +72,7 @@ const AppealScreen = () => {
       }
     } catch (error) {
       console.error('Error loading thoi gian:', error);
+      Alert.alert('Lỗi', 'Không tải được danh sách thời gian phúc khảo. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
@@ -53,9 +85,70 @@ const AppealScreen = () => {
       setPhucKhaoList(data);
     } catch (error) {
       console.error('Error loading phuc khao:', error);
+      setPhucKhaoList([]);
+      Alert.alert('Lỗi', 'Không tải được danh sách học phần phúc khảo. Vui lòng thử lại.');
     } finally {
       setLoadingPhucKhao(false);
     }
+  };
+
+  const openModal = async (item: PhucKhaoItem) => {
+    setModalItem(item);
+    setReason('');
+    setHistory([]);
+    setHistoryError('');
+    setHistoryLoading(true);
+    try {
+      const data = await appealService.getLichSu(item.ID, selectedThoiGian ?? '');
+      setHistory(data);
+    } catch (error) {
+      setHistoryError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Không tải được lịch sử đăng ký phúc khảo.',
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const closeModal = () => {
+    if (saving) return;
+    setModalItem(null);
+  };
+
+  const submit = (action: 'register' | 'cancel') => {
+    if (!modalItem) return;
+    const item = modalItem;
+    const isCancel = action === 'cancel';
+    Alert.alert(
+      isCancel ? 'Hủy đăng ký' : 'Đăng ký phúc khảo',
+      isCancel
+        ? 'Bạn có chắc chắn hủy đăng ký phúc khảo cho học phần này?'
+        : 'Bạn có chắc chắn đăng ký phúc khảo cho học phần này?',
+      [
+        { text: 'Đóng', style: 'cancel' },
+        {
+          text: isCancel ? 'Hủy đăng ký' : 'Đăng ký',
+          style: isCancel ? 'destructive' : 'default',
+          onPress: async () => {
+            setSaving(true);
+            const periodId = selectedThoiGian ?? '';
+            const r = isCancel
+              ? await appealService.huyDangKy(item.ID, reason.trim(), periodId)
+              : await appealService.dangKy(item.ID, reason.trim(), periodId);
+            setSaving(false);
+            if (!r.success) {
+              Alert.alert('Lỗi', r.message);
+              return;
+            }
+            Alert.alert('Thành công', r.message);
+            setModalItem(null);
+            loadPhucKhao(periodId);
+          },
+        },
+      ],
+    );
   };
 
   const handleThoiGianChange = (value: string) => {
@@ -197,33 +290,69 @@ const AppealScreen = () => {
                 </View>
 
                 <View style={styles.phucKhaoDetails}>
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Điểm:</Text>
-                    <Text style={styles.detailValue}>{item.DIEM}</Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Trạng thái:</Text>
-                    <Text style={[styles.detailValue, styles.statusText]}>
-                      {item.TRANGTHAI}
-                    </Text>
-                  </View>
-                  {item.NGAYGUI && (
-                    <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Ngày gửi:</Text>
-                      <Text style={styles.detailValue}>{item.NGAYGUI}</Text>
-                    </View>
-                  )}
-                  {item.NOIDUNG && (
-                    <View style={styles.detailRowVertical}>
-                      <Text style={styles.detailLabel}>Nội dung:</Text>
-                      <Text style={styles.detailContent}>{item.NOIDUNG}</Text>
-                    </View>
-                  )}
+                  {(() => {
+                    const phase = phaseOf(item);
+                    const meta = phase === 'unknown' ? null : PHASE_LABEL[phase];
+                    return meta ? (
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailLabel}>Trạng thái:</Text>
+                        <Text style={[styles.detailValue, { color: meta.color }]}>{meta.label}</Text>
+                      </View>
+                    ) : null;
+                  })()}
+                  {[
+                    ['Điểm thi', String(item.DIEM ?? '')],
+                    ['Loại điểm', item.DIEM_THANHPHANDIEM_TEN],
+                    ['Hình thức', item.HINHTHUCTHI_TEN],
+                    ['Ngày thi', item.NGAYTHI],
+                    ['Ca thi', item.CATHI_TEN],
+                    ['Phòng', item.PHONGTHI_TEN],
+                    ['Số báo danh', item.SOBAODANH],
+                    ['Mở đăng ký', item.NGAYXACNHANHOANTHANHDIEMTHI],
+                    ['Hết hạn đăng ký', item.NGAYHETHANDANGKYPHUCKHAO],
+                    ['Hết hạn nộp phí', item.NGAYHETHANNOPPHIPHUCKHAO],
+                    ['Ngày đăng ký', item.NGAYDANGKYPHUCKHAO],
+                    [
+                      'Phí / tình trạng',
+                      [formatFee(item.PHIPHUCKHAO), item.TINHTRANGNOPPHI].filter(Boolean).join(' · '),
+                    ],
+                    ['Kết quả duyệt', item.TINHTRANG_TEN],
+                    ['Điểm sau phúc khảo', String(item.KETQUAPHUCKHAO ?? '')],
+                  ]
+                    .filter(([, v]) => Boolean(v))
+                    .map(([label, value]) => (
+                      <View key={label} style={styles.detailRow}>
+                        <Text style={styles.detailLabel}>{label}:</Text>
+                        <Text style={[styles.detailValue, styles.detailValueRight]}>{value}</Text>
+                      </View>
+                    ))}
                 </View>
 
-                <TouchableOpacity style={styles.actionButton}>
-                  <MaterialIcons name="edit" size={20} color="#FFFFFF" />
-                  <Text style={styles.actionButtonText}>Đăng ký phúc khảo</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.actionButton,
+                    !canRegister(item) && !item.NGAYDANGKYPHUCKHAO && styles.actionButtonOutline,
+                  ]}
+                  onPress={() => openModal(item)}
+                  activeOpacity={0.8}
+                >
+                  <MaterialIcons
+                    name={canRegister(item) ? 'edit' : 'visibility'}
+                    size={20}
+                    color={!canRegister(item) && !item.NGAYDANGKYPHUCKHAO ? '#3B82F6' : '#FFFFFF'}
+                  />
+                  <Text
+                    style={[
+                      styles.actionButtonText,
+                      !canRegister(item) && !item.NGAYDANGKYPHUCKHAO && { color: '#3B82F6' },
+                    ]}
+                  >
+                    {item.NGAYDANGKYPHUCKHAO
+                      ? 'Xem / hủy đăng ký'
+                      : canRegister(item)
+                        ? 'Đăng ký phúc khảo'
+                        : 'Xem chi tiết'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             ))
@@ -242,17 +371,137 @@ const AppealScreen = () => {
           <View style={styles.instructionItem}>
             <MaterialIcons name="check-circle" size={20} color="#10B981" />
             <Text style={styles.instructionText}>
-              Thời gian xử lý phúc khảo từ 7-10 ngày làm việc
+              Chỉ hủy được đăng ký khi chưa nộp phí phúc khảo
             </Text>
           </View>
           <View style={styles.instructionItem}>
             <MaterialIcons name="check-circle" size={20} color="#10B981" />
             <Text style={styles.instructionText}>
-              Kết quả sẽ được thông báo qua email
+              Theo dõi kết quả duyệt và điểm sau phúc khảo trên từng học phần
             </Text>
           </View>
         </View>
       </ScrollView>
+
+      <Modal visible={modalItem !== null} transparent animationType="slide" onRequestClose={closeModal}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            {modalItem && (() => {
+              const regOk = canRegister(modalItem);
+              const cancelOk = canCancel(modalItem);
+              const viewOnly = !regOk && !cancelOk;
+              const phase = phaseOf(modalItem);
+              const stateLabel = phase === 'unknown' ? '' : PHASE_LABEL[phase].label;
+              return (
+                <>
+                  <View style={styles.modalHeader}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.modalCaption}>ĐĂNG KÝ PHÚC KHẢO</Text>
+                      <Text style={styles.modalTitle} numberOfLines={2}>
+                        {modalItem.DAOTAO_HOCPHAN_TEN} ({modalItem.DAOTAO_HOCPHAN_MA})
+                      </Text>
+                    </View>
+                    <TouchableOpacity onPress={closeModal} disabled={saving}>
+                      <MaterialIcons name="close" size={24} color="#6B7280" />
+                    </TouchableOpacity>
+                  </View>
+
+                  <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
+                    {[
+                      ['Kết quả ban đầu', String(modalItem.DIEM ?? '')],
+                      ['Hết hạn đăng ký', modalItem.NGAYHETHANDANGKYPHUCKHAO],
+                      ['Phí phúc khảo', formatFee(modalItem.PHIPHUCKHAO)],
+                      ['Tình trạng', modalItem.TINHTRANG_TEN],
+                    ].map(([label, value]) => (
+                      <View key={label} style={styles.detailRow}>
+                        <Text style={styles.detailLabel}>{label}:</Text>
+                        <Text style={[styles.detailValue, styles.detailValueRight]}>{value || '—'}</Text>
+                      </View>
+                    ))}
+
+                    {!viewOnly && (
+                      <>
+                        <Text style={[styles.detailLabel, { marginTop: 8 }]}>Lý do (không bắt buộc)</Text>
+                        <TextInput
+                          style={styles.reasonInput}
+                          value={reason}
+                          onChangeText={setReason}
+                          placeholder="Nhập lý do đăng ký / hủy phúc khảo…"
+                          multiline
+                          editable={!saving}
+                        />
+                      </>
+                    )}
+
+                    <Text style={[styles.sectionTitle, { marginTop: 12 }]}>Lịch sử đăng ký phúc khảo</Text>
+                    {historyLoading ? (
+                      <ActivityIndicator size="small" color="#3B82F6" style={{ marginVertical: 16 }} />
+                    ) : historyError ? (
+                      <Text style={styles.historyError}>{historyError}</Text>
+                    ) : history.length === 0 ? (
+                      <Text style={styles.emptySubtext}>Chưa có lịch sử đăng ký</Text>
+                    ) : (
+                      history.map((h, i) => (
+                        <View key={i} style={styles.historyRow}>
+                          <Text
+                            style={[
+                              styles.historyAction,
+                              { color: /huy|hủy/i.test(h.HANHDONG ?? '') ? '#DC2626' : '#059669' },
+                            ]}
+                          >
+                            {h.HANHDONG}
+                          </Text>
+                          <Text style={styles.historyText}>{h.NGAYTHUCHIEN_DD_MM_YYYY}</Text>
+                          <Text style={styles.historyText}>
+                            {[h.DIEM_THANHPHANDIEM_TEN, h.HINHTHUCTHI_TEN, h.NGAYTHI, h.CATHI_TEN, h.PHONGTHI_TEN]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                        </View>
+                      ))
+                    )}
+                  </ScrollView>
+
+                  <View style={styles.modalFooter}>
+                    {viewOnly ? (
+                      <Text style={styles.viewOnlyText}>
+                        {stateLabel
+                          ? `${stateLabel} — chỉ xem, không thể đăng ký hoặc hủy`
+                          : 'Không thể đăng ký hoặc hủy trong trạng thái hiện tại'}
+                      </Text>
+                    ) : (
+                      <>
+                        {cancelOk && (
+                          <TouchableOpacity
+                            style={[styles.modalButton, { backgroundColor: '#DC2626' }]}
+                            onPress={() => submit('cancel')}
+                            disabled={saving}
+                          >
+                            <Text style={styles.actionButtonText}>Hủy đăng ký</Text>
+                          </TouchableOpacity>
+                        )}
+                        {regOk && (
+                          <TouchableOpacity
+                            style={[styles.modalButton, { backgroundColor: '#10B981' }]}
+                            onPress={() => submit('register')}
+                            disabled={saving}
+                          >
+                            {saving ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <Text style={styles.actionButtonText}>Đăng ký phúc khảo</Text>
+                            )}
+                          </TouchableOpacity>
+                        )}
+                      </>
+                    )}
+                  </View>
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -491,6 +740,103 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 12,
     borderRadius: 8,
+  },
+  actionButtonOutline: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+  },
+  detailValueRight: {
+    flex: 1,
+    textAlign: 'right',
+    marginLeft: 12,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    maxHeight: '90%',
+    paddingBottom: 24,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+  },
+  modalCaption: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginBottom: 4,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1E40AF',
+  },
+  modalBody: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  reasonInput: {
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 8,
+    padding: 10,
+    minHeight: 64,
+    marginTop: 6,
+    textAlignVertical: 'top',
+    fontSize: 14,
+    color: '#111827',
+  },
+  historyRow: {
+    borderWidth: 1,
+    borderColor: '#F3F4F6',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 8,
+  },
+  historyAction: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  historyText: {
+    fontSize: 13,
+    color: '#4B5563',
+  },
+  historyError: {
+    fontSize: 14,
+    color: '#DC2626',
+    textAlign: 'center',
+    marginVertical: 16,
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    gap: 8,
+  },
+  modalButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  viewOnlyText: {
+    flex: 1,
+    fontSize: 13,
+    fontStyle: 'italic',
+    color: '#6B7280',
   },
   actionButtonText: {
     fontSize: 15,

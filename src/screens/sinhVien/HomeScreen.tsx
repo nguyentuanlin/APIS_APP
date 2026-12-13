@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { demPhieuChuaTraLoi } from '../../services/sinhVien/examSurveyService';
 import {
   View,
   Text,
@@ -100,6 +101,8 @@ const HomeScreen = () => {
   const [studentInfo, setStudentInfo] = useState<StudentInfo | null>(null);
   const [loadingSchedule, setLoadingSchedule] = useState(true);
   const [loadingStudentInfo, setLoadingStudentInfo] = useState(true);
+  // Nhắc khảo sát sau ca thi còn phiếu chưa trả lời (như cổng SV web mới)
+  const [phieuKhaoSat, setPhieuKhaoSat] = useState(0);
 
   useEffect(() => {
     const unsub = fcmService.subscribe((_inbox, unread) => setUnreadNoti(unread));
@@ -135,11 +138,12 @@ const HomeScreen = () => {
 
   useEffect(() => {
     loadToday();
+    demPhieuChuaTraLoi().then(setPhieuKhaoSat);
   }, [loadToday]);
 
   const onRefresh = async () => {
     setIsRefreshing(true);
-    await loadToday();
+    await Promise.all([loadToday(), demPhieuChuaTraLoi().then(setPhieuKhaoSat)]);
     setIsRefreshing(false);
   };
 
@@ -288,6 +292,19 @@ const HomeScreen = () => {
         }
         showsVerticalScrollIndicator={false}
       >
+        {phieuKhaoSat > 0 && (
+          <TouchableOpacity
+            style={styles.surveyBanner}
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('ExamSurvey' as never)}
+          >
+            <MaterialIcons name="assignment-late" size={22} color="#B45309" />
+            <Text style={styles.surveyBannerText}>
+              Bạn còn {phieuKhaoSat} phiếu khảo sát sau ca thi chưa trả lời. Bấm để trả lời.
+            </Text>
+            <MaterialIcons name="chevron-right" size={22} color="#B45309" />
+          </TouchableOpacity>
+        )}
         {/* Quick action shortcuts */}
         <View style={styles.shortcutsRow}>
           {QUICK_ACTIONS.map((a) => (
@@ -847,6 +864,19 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
   },
+  surveyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+  },
+  surveyBannerText: { flex: 1, color: '#92400E', fontSize: 13.5, fontWeight: '600' },
 });
 
 export default HomeScreen;

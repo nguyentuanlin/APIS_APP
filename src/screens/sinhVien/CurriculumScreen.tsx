@@ -11,7 +11,12 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { Text } from 'react-native';
-import curriculumService, { ChuongTrinhItem, KhoiBatBuocItem, HocPhanItem } from '../../services/sinhVien/curriculumService';
+import curriculumService, {
+  ChuongTrinhItem,
+  KhoiBatBuocItem,
+  HocPhanItem,
+  PhanBoItem,
+} from '../../services/sinhVien/curriculumService';
 
 const CurriculumScreen = () => {
   const navigation = useNavigation();
@@ -19,6 +24,7 @@ const CurriculumScreen = () => {
   const [chuongTrinh, setChuongTrinh] = useState<ChuongTrinhItem | null>(null);
   const [khoiList, setKhoiList] = useState<KhoiBatBuocItem[]>([]);
   const [hocPhanList, setHocPhanList] = useState<HocPhanItem[]>([]);
+  const [phanBoList, setPhanBoList] = useState<PhanBoItem[]>([]);
   const [expandedKhoi, setExpandedKhoi] = useState<{ [key: string]: boolean }>({});
 
   useEffect(() => {
@@ -35,14 +41,30 @@ const CurriculumScreen = () => {
         const ct = chuongTrinhData[0];
         setChuongTrinh(ct);
         
-        // Load khối bắt buộc và học phần
-        const [khoiData, hocPhanData] = await Promise.all([
-          curriculumService.getKhoiBatBuocList(ct.DAOTAO_TOCHUCCHUONGTRINH_ID),
-          curriculumService.getHocPhanList(ct.DAOTAO_TOCHUCCHUONGTRINH_ID),
+        // Như web (fetchProgramData): học phần + phân bổ số tiết + khối bắt buộc + khối tự chọn
+        const ctId = ct.DAOTAO_TOCHUCCHUONGTRINH_ID;
+        const [khoiData, khoiTuChonData, hocPhanData, phanBoData] = await Promise.all([
+          curriculumService.getKhoiBatBuocList(ctId),
+          curriculumService.getKhoiTuChonList(ctId).catch(() => []),
+          curriculumService.getHocPhanList(ctId),
+          curriculumService.getPhanBoList(ctId).catch(() => []),
         ]);
-        
-        setKhoiList(khoiData);
+
+        // Khối tự chọn hiển thị chung danh sách khối (TONGSOHP/TONGSOTC → cùng tên cột khối bắt buộc)
+        const khoiTuChon: KhoiBatBuocItem[] = khoiTuChonData.map((k) => ({
+          ID: k.ID,
+          KYHIEU: k.KYHIEU || 'TC',
+          TEN: `${k.TEN} (tự chọn)`,
+          THUTU: 0,
+          TONGSOHOCPHAN: Number(k.TONGSOHP) || 0,
+          TONGSOTINCHI: Number(k.TONGSOTC) || 0,
+          TONGSOTINCHITINHPHI: 0,
+          DAOTAO_TOCHUCCHUONGTRINH_ID: ctId,
+          DAOTAO_KHOIBATBUOC_CHA_ID: null,
+        }));
+        setKhoiList([...khoiData, ...khoiTuChon]);
         setHocPhanList(hocPhanData);
+        setPhanBoList(phanBoData);
       }
     } catch (error) {
       console.error('Error loading curriculum data:', error);
@@ -58,11 +80,16 @@ const CurriculumScreen = () => {
     }));
   };
 
-  const getHocPhanByKhoi = (khoiId: string): HocPhanItem[] => {
-    const filtered = hocPhanList.filter(hp => hp.DAOTAO_KHOIBATBUOC_ID === khoiId);
-    console.log(`[CurriculumScreen] Khoi ${khoiId}: ${filtered.length} hoc phan`);
-    return filtered;
-  };
+  // Tổng số tiết phân bổ theo học phần (web: allocIndex subjectId → loại → số tiết)
+  const soTietTheoHocPhan = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const pb of phanBoList) {
+      const key = pb.DAOTAO_HOCPHAN_ID;
+      if (!key) continue;
+      map.set(key, (map.get(key) ?? 0) + (Number(pb.SOTIET) || 0));
+    }
+    return map;
+  }, [phanBoList]);
 
   if (loading) {
     return (
@@ -156,7 +183,7 @@ const CurriculumScreen = () => {
                   <Text style={[styles.tableHeaderText, { width: 50 }]}>STT</Text>
                   <Text style={[styles.tableHeaderText, { width: 100 }]}>Mã HP</Text>
                   <Text style={[styles.tableHeaderText, { width: 250 }]}>Tên học phần</Text>
-                  <Text style={[styles.tableHeaderText, { width: 80 }]}>Loại PB</Text>
+                  <Text style={[styles.tableHeaderText, { width: 80 }]}>Số TC</Text>
                   <Text style={[styles.tableHeaderText, { width: 80 }]}>Số tiết</Text>
                 </View>
 
@@ -168,8 +195,10 @@ const CurriculumScreen = () => {
                     <Text style={[styles.tableCell, { width: 250 }]} numberOfLines={2}>
                       {hp.DAOTAO_HOCPHAN_TEN}
                     </Text>
-                    <Text style={[styles.tableCell, { width: 80 }]}>{hp.LOAIPHANBO_MA || '-'}</Text>
-                    <Text style={[styles.tableCell, { width: 80 }]}>{hp.SOTIET || 0}</Text>
+                    <Text style={[styles.tableCell, { width: 80 }]}>{hp.HOCTRINHAPDUNGHOCTAP ?? '-'}</Text>
+                    <Text style={[styles.tableCell, { width: 80 }]}>
+                      {soTietTheoHocPhan.get(hp.DAOTAO_HOCPHAN_ID) ?? '-'}
+                    </Text>
                   </View>
                 ))}
               </View>

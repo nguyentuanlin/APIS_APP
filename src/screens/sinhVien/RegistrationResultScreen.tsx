@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -17,6 +18,14 @@ import { ThoiGianItem } from '../../services/sinhVien/appealService';
 import AttendanceModal from '../../components/AttendanceModal';
 import ProcessScoreModal from '../../components/ProcessScoreModal';
 import CourseDetailModal from '../../components/CourseDetailModal';
+import registrationConfirmService, {
+  ConfirmLookupItem,
+  ConfirmHistoryRow,
+  ConfirmSourceRow,
+} from '../../services/sinhVien/registrationConfirmService';
+
+/** Hộp xác nhận kết quả đăng ký: danh sách mã sản phẩm (mỗi môn 1 mã) + tiêu đề */
+type ConfirmTarget = { productIds: string[]; title: string };
 
 const RegistrationResultScreen = () => {
   const navigation = useNavigation();
@@ -34,6 +43,19 @@ const RegistrationResultScreen = () => {
   const [showProcessScoreModal, setShowProcessScoreModal] = useState(false);
   const [showCourseDetailModal, setShowCourseDetailModal] = useState(false);
   const [selectedLopHocPhan, setSelectedLopHocPhan] = useState<{ id: string; ten: string } | null>(null);
+  const [lopHocPhanError, setLopHocPhanError] = useState<string | null>(null);
+
+  // Xác nhận kết quả đăng ký (web tracuu: "Xác nhận tất cả" / "Xác nhận" từng môn)
+  const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
+  const [confirmTypes, setConfirmTypes] = useState<ConfirmLookupItem[]>([]);
+  const [confirmTypeId, setConfirmTypeId] = useState('');
+  const [confirmStatuses, setConfirmStatuses] = useState<ConfirmLookupItem[]>([]);
+  const [confirmStatusId, setConfirmStatusId] = useState('');
+  const [confirmHistory, setConfirmHistory] = useState<ConfirmHistoryRow[]>([]);
+  const [loadingConfirmTypes, setLoadingConfirmTypes] = useState(false);
+  const [loadingConfirmStatuses, setLoadingConfirmStatuses] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [savingConfirm, setSavingConfirm] = useState(false);
 
   useEffect(() => {
     loadThoiGian();
@@ -83,10 +105,13 @@ const RegistrationResultScreen = () => {
   const loadLopHocPhan = async (thoiGianId: string, keHoachId: string) => {
     try {
       setLoadingLopHocPhan(true);
+      setLopHocPhanError(null);
       const data = await registrationResultService.getKetQuaDangKy(thoiGianId, keHoachId);
       setLopHocPhanList(data);
     } catch (error) {
       console.error('Error loading lop hoc phan:', error);
+      setLopHocPhanList([]);
+      setLopHocPhanError(error instanceof Error ? error.message : 'Không tải được kết quả đăng ký');
     } finally {
       setLoadingLopHocPhan(false);
     }
@@ -112,11 +137,122 @@ const RegistrationResultScreen = () => {
     }
   };
 
+  /** Mỗi môn (DAOTAO_HOCPHAN_ID) → 1 mã sản phẩm lấy từ dòng đầu của môn (như web) */
+  const productIdsAllSubjects = (): string[] => {
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (const row of lopHocPhanList) {
+      if (seen.has(row.DAOTAO_HOCPHAN_ID)) continue;
+      seen.add(row.DAOTAO_HOCPHAN_ID);
+      const pid = registrationConfirmService.makeProductId(row as LopHocPhan & ConfirmSourceRow);
+      if (pid) ids.push(pid);
+    }
+    return ids;
+  };
+
+  const loadConfirmStatuses = async (typeId: string, target: ConfirmTarget) => {
+    setConfirmTypeId(typeId);
+    setConfirmStatuses([]);
+    setConfirmStatusId('');
+    setConfirmHistory([]);
+    setConfirmError(null);
+    if (!typeId) return;
+    try {
+      setLoadingConfirmStatuses(true);
+      const [sts, hist] = await Promise.all([
+        registrationConfirmService.getConfirmStatuses(typeId),
+        target.productIds.length === 1
+          ? registrationConfirmService.getConfirmHistory(target.productIds[0], typeId).catch(() => [])
+          : Promise.resolve([] as ConfirmHistoryRow[]),
+      ]);
+      setConfirmStatuses(sts);
+      setConfirmStatusId(sts[0]?.ID ?? '');
+      setConfirmHistory(hist);
+    } catch (e) {
+      setConfirmError(e instanceof Error ? e.message : 'Không tải được trạng thái xác nhận');
+    } finally {
+      setLoadingConfirmStatuses(false);
+    }
+  };
+
+  const openConfirm = async (target: ConfirmTarget) => {
+    if (target.productIds.length === 0) {
+      Alert.alert('Thông báo', 'Chưa có kết quả đăng ký để xác nhận');
+      return;
+    }
+    setConfirmTarget(target);
+    setConfirmError(null);
+    let types = confirmTypes;
+    if (types.length === 0) {
+      try {
+        setLoadingConfirmTypes(true);
+        types = await registrationConfirmService.getConfirmTypes();
+        setConfirmTypes(types);
+      } catch (e) {
+        setConfirmError(e instanceof Error ? e.message : 'Không tải được loại xác nhận');
+        return;
+      } finally {
+        setLoadingConfirmTypes(false);
+      }
+    }
+    await loadConfirmStatuses(types[0]?.ID ?? '', target);
+  };
+
   const handleXacNhanTatCa = () => {
+    const ids = productIdsAllSubjects();
+    openConfirm({ productIds: ids, title: `Xác nhận ${ids.length} kết quả đăng ký` });
+  };
+
+  const handleXacNhanMon = (item: LopHocPhan) => {
+    const pid = registrationConfirmService.makeProductId(item as LopHocPhan & ConfirmSourceRow);
+    openConfirm({ productIds: pid ? [pid] : [], title: `Xác nhận - ${item.DAOTAO_HOCPHAN_TEN}` });
+  };
+
+  const closeConfirm = () => {
+    if (savingConfirm) return;
+    setConfirmTarget(null);
+  };
+
+  const submitConfirm = () => {
+    if (!confirmTarget) return;
+    if (!confirmTypeId || !confirmStatusId) {
+      Alert.alert('Thiếu thông tin', 'Vui lòng chọn loại và trạng thái xác nhận');
+      return;
+    }
+    const statusName = confirmStatuses.find((x) => x.ID === confirmStatusId)?.TEN || '';
+    const n = confirmTarget.productIds.length;
     Alert.alert(
-      'Xác nhận tất cả',
-      'Tính năng "Xác nhận tất cả" yêu cầu thao tác phức tạp. Vui lòng dùng web qldt.eaut.edu.vn để xác nhận.',
-      [{ text: 'OK' }]
+      'Xác nhận',
+      `Ghi trạng thái "${statusName}" cho ${n} môn đã đăng ký?`,
+      [
+        { text: 'Quay lại', style: 'cancel' },
+        {
+          text: 'Đồng ý',
+          onPress: async () => {
+            try {
+              setSavingConfirm(true);
+              const r = await registrationConfirmService.saveConfirms({
+                productIds: confirmTarget.productIds,
+                typeId: confirmTypeId,
+                statusId: confirmStatusId,
+              });
+              setSavingConfirm(false);
+              if (r.Success) {
+                setConfirmTarget(null);
+                Alert.alert(
+                  r.succeeded < r.total ? 'Thông báo' : 'Thành công',
+                  `Xác nhận ${r.succeeded}/${r.total} thành công.${r.Message ? ` ${r.Message}` : ''}`
+                );
+              } else {
+                Alert.alert('Không thành công', r.Message || 'Xác nhận thất bại. Vui lòng thử lại.');
+              }
+            } catch (e) {
+              setSavingConfirm(false);
+              Alert.alert('Lỗi', e instanceof Error ? e.message : 'Xác nhận thất bại');
+            }
+          },
+        },
+      ]
     );
   };
 
@@ -325,8 +461,9 @@ const RegistrationResultScreen = () => {
               )}
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.btnConfirmAll}
+              style={[styles.btnConfirmAll, lopHocPhanList.length === 0 && styles.dropdownDisabled]}
               onPress={handleXacNhanTatCa}
+              disabled={lopHocPhanList.length === 0 || loadingLopHocPhan}
               activeOpacity={0.7}
             >
               <MaterialIcons name="check-circle-outline" size={18} color="#FFFFFF" />
@@ -364,6 +501,12 @@ const RegistrationResultScreen = () => {
           {loadingLopHocPhan ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="small" color="#3B82F6" />
+            </View>
+          ) : lopHocPhanError ? (
+            <View style={styles.emptyCard}>
+              <MaterialIcons name="error-outline" size={48} color="#F87171" />
+              <Text style={styles.emptyText}>Không tải được kết quả đăng ký</Text>
+              <Text style={styles.emptySubtext}>{lopHocPhanError}</Text>
             </View>
           ) : lopHocPhanList.length === 0 ? (
             <View style={styles.emptyCard}>
@@ -448,14 +591,24 @@ const RegistrationResultScreen = () => {
                   </TouchableOpacity>
                 </View>
 
-                <TouchableOpacity
-                  style={styles.detailButton}
-                  onPress={() => handleViewCourseDetail(item.DANGKY_LOPHOCPHAN_ID, item.DAOTAO_HOCPHAN_TEN)}
-                  activeOpacity={0.7}
-                >
-                  <MaterialIcons name="visibility" size={18} color="#F59E0B" />
-                  <Text style={[styles.actionButtonText, { color: '#F59E0B' }]}>Xem chi tiết</Text>
-                </TouchableOpacity>
+                <View style={styles.buttonRow}>
+                  <TouchableOpacity
+                    style={[styles.detailButton, styles.flexButton]}
+                    onPress={() => handleViewCourseDetail(item.DANGKY_LOPHOCPHAN_ID, item.DAOTAO_HOCPHAN_TEN)}
+                    activeOpacity={0.7}
+                  >
+                    <MaterialIcons name="visibility" size={18} color="#F59E0B" />
+                    <Text style={[styles.actionButtonText, { color: '#F59E0B' }]}>Xem chi tiết</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.detailButton, styles.flexButton, styles.confirmOneButton]}
+                    onPress={() => handleXacNhanMon(item)}
+                    activeOpacity={0.7}
+                  >
+                    <MaterialIcons name="check-circle-outline" size={18} color="#059669" />
+                    <Text style={[styles.actionButtonText, { color: '#059669' }]}>Xác nhận</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             ))
           )}
@@ -485,6 +638,115 @@ const RegistrationResultScreen = () => {
           />
         </>
       )}
+
+      {/* Xác nhận kết quả đăng ký */}
+      <Modal visible={!!confirmTarget} transparent animationType="slide" onRequestClose={closeConfirm}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle} numberOfLines={2}>
+                {confirmTarget?.title || 'Xác nhận kết quả đăng ký'}
+              </Text>
+              <TouchableOpacity onPress={closeConfirm} disabled={savingConfirm}>
+                <MaterialIcons name="close" size={24} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+              {confirmError ? (
+                <View style={styles.modalError}>
+                  <MaterialIcons name="error-outline" size={18} color="#DC2626" />
+                  <Text style={styles.modalErrorText}>{confirmError}</Text>
+                </View>
+              ) : null}
+
+              <Text style={styles.filterLabel}>Loại xác nhận</Text>
+              {loadingConfirmTypes ? (
+                <ActivityIndicator size="small" color="#3B82F6" style={{ marginVertical: 8 }} />
+              ) : confirmTypes.length === 0 ? (
+                <Text style={styles.emptySubtext}>Chưa có loại xác nhận</Text>
+              ) : (
+                <View style={styles.chipWrap}>
+                  {confirmTypes.map((t) => (
+                    <TouchableOpacity
+                      key={t.ID}
+                      style={[styles.chip, confirmTypeId === t.ID && styles.chipActive]}
+                      onPress={() => confirmTarget && loadConfirmStatuses(t.ID, confirmTarget)}
+                      disabled={savingConfirm}
+                    >
+                      <Text style={[styles.chipText, confirmTypeId === t.ID && styles.chipTextActive]}>{t.TEN}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              <Text style={[styles.filterLabel, { marginTop: 12 }]}>Trạng thái xác nhận</Text>
+              {loadingConfirmStatuses ? (
+                <ActivityIndicator size="small" color="#3B82F6" style={{ marginVertical: 8 }} />
+              ) : confirmStatuses.length === 0 ? (
+                <Text style={styles.emptySubtext}>
+                  {confirmTypeId ? 'Loại này chưa có trạng thái' : 'Chọn loại xác nhận trước'}
+                </Text>
+              ) : (
+                <View style={styles.chipWrap}>
+                  {confirmStatuses.map((t) => (
+                    <TouchableOpacity
+                      key={t.ID}
+                      style={[styles.chip, confirmStatusId === t.ID && styles.chipActive]}
+                      onPress={() => setConfirmStatusId(t.ID)}
+                      disabled={savingConfirm}
+                    >
+                      <Text style={[styles.chipText, confirmStatusId === t.ID && styles.chipTextActive]}>{t.TEN}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              {confirmTarget && confirmTarget.productIds.length > 1 && (
+                <Text style={styles.modalHint}>
+                  Trạng thái chọn ở trên sẽ được ghi cho {confirmTarget.productIds.length} môn đã đăng ký.
+                </Text>
+              )}
+
+              {confirmTarget && confirmTarget.productIds.length === 1 && !loadingConfirmStatuses && (
+                <View style={{ marginTop: 16 }}>
+                  <Text style={styles.filterLabel}>Lịch sử xác nhận</Text>
+                  {confirmHistory.length === 0 ? (
+                    <Text style={styles.emptySubtext}>Chưa có lần xác nhận nào</Text>
+                  ) : (
+                    confirmHistory.map((h, i) => (
+                      <View key={i} style={styles.historyRow}>
+                        <Text style={styles.historyAction}>{h.HANHDONG_TEN || '-'}</Text>
+                        <Text style={styles.historyMeta}>
+                          {h.NGUOIXACNHAN_TENDAYDU || '-'} • {h.NGAYTAO_DD_MM_YYYY || '-'}
+                        </Text>
+                      </View>
+                    ))
+                  )}
+                </View>
+              )}
+            </ScrollView>
+
+            <TouchableOpacity
+              style={[
+                styles.btnConfirmAll,
+                styles.modalSubmit,
+                (!confirmTypeId || !confirmStatusId || savingConfirm) && styles.dropdownDisabled,
+              ]}
+              onPress={submitConfirm}
+              disabled={!confirmTypeId || !confirmStatusId || savingConfirm}
+            >
+              {savingConfirm ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <MaterialIcons name="check" size={18} color="#FFFFFF" />
+                  <Text style={styles.btnConfirmAllText}>Đồng ý</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -784,9 +1046,54 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 8,
-    marginTop: 8,
     gap: 6,
   },
+  flexButton: { flex: 1 },
+  confirmOneButton: { backgroundColor: '#D1FAE5' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    padding: 16,
+    maxHeight: '85%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    gap: 12,
+  },
+  modalTitle: { flex: 1, fontSize: 16, fontWeight: '700', color: '#111827' },
+  modalBody: { flexGrow: 0 },
+  modalError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 12,
+    gap: 6,
+  },
+  modalErrorText: { flex: 1, color: '#991B1B', fontSize: 13 },
+  modalHint: { marginTop: 12, fontSize: 13, color: '#6B7280' },
+  modalSubmit: { flex: 0, marginTop: 16 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+  },
+  chipActive: { borderColor: '#3B82F6', backgroundColor: '#EFF6FF' },
+  chipText: { fontSize: 13, color: '#374151' },
+  chipTextActive: { color: '#1D4ED8', fontWeight: '600' },
+  historyRow: { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  historyAction: { fontSize: 14, fontWeight: '600', color: '#111827' },
+  historyMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
 });
 
 export default RegistrationResultScreen;

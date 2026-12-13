@@ -8,13 +8,18 @@ import {
   Linking,
   Alert,
   Dimensions,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Text } from 'react-native';
-import confirmationService, { KeHoachItem, FileItem } from '../../services/sinhVien/trainingScoreService';
+import confirmationService, {
+  KeHoachItem,
+  FileItem,
+  DrlForm,
+} from '../../services/sinhVien/trainingScoreService';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -22,24 +27,72 @@ const ConfirmationDetailScreen = () => {
   const navigation = useNavigation();
   const route = useRoute();
   const { keHoach } = route.params as { keHoach: KeHoachItem };
-  
+
   const [loading, setLoading] = useState(true);
-  const [files, setFiles] = useState<FileItem[]>([]);
+  const [form, setForm] = useState<DrlForm | null>(null);
+  const [loadError, setLoadError] = useState('');
+  // Giá trị đang nhập ở ô "SV tự đánh giá" (theo THANHPHAN_ID)
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    loadFiles();
+    loadForm();
   }, []);
 
-  const loadFiles = async () => {
+  const loadForm = async () => {
     try {
       setLoading(true);
-      const fileList = await confirmationService.getFilesList(keHoach.ID);
-      setFiles(fileList);
+      setLoadError('');
+      const next = await confirmationService.getDrlForm(keHoach.ID);
+      setForm(next);
+      const v: Record<string, string> = {};
+      for (const r of next.rows) if (!r.isGroup) v[r.id] = r.value;
+      setValues(v);
+      if (next.resultWarning) Alert.alert('Cảnh báo', next.resultWarning);
     } catch (error) {
-      console.error('Error loading files:', error);
+      console.error('Error loading DRL form:', error);
+      setForm(null);
+      setLoadError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Không lấy được dữ liệu từ hệ thống đào tạo. Vui lòng thử lại sau.',
+      );
     } finally {
       setLoading(false);
     }
+  };
+
+  /** Lưu các ô đã đổi so với giá trị tải về (web: btnSave → drl-save) */
+  const handleSave = () => {
+    if (!form) return;
+    const changed = form.rows
+      .filter((r) => r.editable && (values[r.id] ?? '') !== r.value)
+      .map((r) => ({ id: r.id, value: values[r.id] ?? '' }));
+    if (changed.length === 0) {
+      Alert.alert('Thông báo', 'Không có thay đổi để lưu');
+      return;
+    }
+    Alert.alert('Xác nhận', `Bạn có chắc chắn lưu ${changed.length} dữ liệu không?`, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Lưu',
+        onPress: async () => {
+          setSaving(true);
+          const r = await confirmationService.saveDrlScores(keHoach.ID, changed);
+          setSaving(false);
+          if (!r.success) {
+            Alert.alert('Lỗi', r.message);
+            return;
+          }
+          const summary = `Lưu thành công ${r.succeeded}/${r.total} dữ liệu`;
+          Alert.alert(
+            r.succeeded === r.total ? 'Thành công' : 'Cảnh báo',
+            r.message ? `${summary}\n${r.message}` : summary,
+          );
+          loadForm();
+        },
+      },
+    ]);
   };
 
   const handleFilePress = async (file: FileItem) => {
@@ -87,71 +140,49 @@ const ConfirmationDetailScreen = () => {
     }
   };
 
-  const renderEvaluationRows = (files: FileItem[]) => {
-    // Sample evaluation criteria
-    const criteria = [
-      {
-        title: 'I. Đánh giá về ý thức và kết quả học tập',
-        items: [
-          'Điểm TBCHT ≥ 3,6',
-          'Điểm TBCHT từ 3,2 đến 3,59',
-          'Điểm TBCHT từ 2,5 đến 3,19',
-          'Cấp Trường',
-        ]
-      },
-      {
-        title: 'II. Phần cộng điểm',
-        items: [
-          'Đạt giải Olympic, cuộc thi chuyên môn cấp Quốc gia (tối đa)',
-          'Tham gia Olympic, cuộc thi chuyên môn cấp Quốc gia (tối đa)',
-          'Đạt giải Olympic, cuộc thi chuyên môn cấp Trường (tối đa)',
-          'Tham gia Olympic, cuộc thi chuyên môn cấp Trường (tối đa)',
-          'Đạt giải NCKH cấp Bộ và tương đương (tối đa)',
-          'Đạt giải NCKH cấp Trường (tối đa)',
-          'Đạt giải NCKH khác (tối đa)',
-        ]
-      },
-    ];
-
-    return criteria.map((section, sectionIndex) => (
-      <View key={sectionIndex}>
-        {/* Section Header */}
-        <View style={styles.tableRow}>
-          <View style={[styles.tableCell, { width: 250 }]}>
-            <Text style={styles.sectionTitle}>{section.title}</Text>
+  const renderEvaluationRows = () => {
+    if (!form) return null;
+    return form.rows.map((row) =>
+      row.isGroup ? (
+        <View key={row.id} style={styles.tableRow}>
+          <View style={[styles.tableCell, { width: 570 }]}>
+            <Text style={styles.sectionTitle}>{row.name}</Text>
           </View>
-          <View style={[styles.tableCell, { width: 80 }]} />
-          <View style={[styles.tableCell, { width: 80 }]} />
-          <View style={[styles.tableCell, { width: 80 }]} />
-          <View style={[styles.tableCell, { width: 80 }]} />
         </View>
-
-        {/* Section Items */}
-        {section.items.map((item, itemIndex) => (
-          <View key={itemIndex} style={styles.tableRow}>
-            <View style={[styles.tableCell, { width: 250 }]}>
-              <Text style={styles.cellText}>- {item}</Text>
-            </View>
-            <View style={[styles.tableCell, { width: 80 }]}>
-              <View style={styles.checkbox} />
-            </View>
-            <View style={[styles.tableCell, { width: 80 }]}>
-              <View style={styles.checkbox} />
-            </View>
-            <View style={[styles.tableCell, { width: 80 }]}>
-              <View style={styles.checkbox} />
-            </View>
-            <View style={[styles.tableCell, { width: 80 }]}>
-              {itemIndex < files.length && (
-                <TouchableOpacity onPress={() => handleFilePress(files[itemIndex])}>
-                  <MaterialIcons name="cloud" size={24} color="#3B82F6" />
-                </TouchableOpacity>
-              )}
-            </View>
+      ) : (
+        <View key={row.id} style={styles.tableRow}>
+          <View style={[styles.tableCell, { width: 250 }]}>
+            <Text style={styles.cellText}>{row.name}</Text>
           </View>
-        ))}
-      </View>
-    ));
+          <View style={[styles.tableCell, { width: 80 }]}>
+            {row.editable ? (
+              <TextInput
+                style={[
+                  styles.scoreInput,
+                  (values[row.id] ?? '') !== row.value && styles.scoreInputDirty,
+                ]}
+                value={values[row.id] ?? ''}
+                onChangeText={(t) => setValues((p) => ({ ...p, [row.id]: t }))}
+                keyboardType="decimal-pad"
+                maxLength={50}
+                editable={!saving}
+              />
+            ) : (
+              <Text style={styles.cellText}>{row.value}</Text>
+            )}
+          </View>
+          <View style={[styles.tableCell, { width: 80 }]} />
+          <View style={[styles.tableCell, { width: 80 }]} />
+          <View style={[styles.tableCell, { width: 80 }]}>
+            {(form.files[row.id] ?? []).map((file) => (
+              <TouchableOpacity key={file.ID} onPress={() => handleFilePress(file)}>
+                <MaterialIcons name="cloud-download" size={22} color="#3B82F6" />
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      ),
+    );
   };
 
   return (
@@ -173,19 +204,19 @@ const ConfirmationDetailScreen = () => {
             <MaterialIcons name="description" size={32} color="#3B82F6" />
             <Text style={styles.infoTitle}>{keHoach.TEN}</Text>
           </View>
-          
+
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Mã kế hoạch:</Text>
             <Text style={styles.infoValue}>{keHoach.MA}</Text>
           </View>
-          
+
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Thời gian:</Text>
             <Text style={styles.infoValue}>
               {keHoach.TUNGAY} - {keHoach.DENNGAY}
             </Text>
           </View>
-          
+
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Năm học:</Text>
             <Text style={styles.infoValue}>
@@ -206,10 +237,19 @@ const ConfirmationDetailScreen = () => {
               <ActivityIndicator size="large" color="#3B82F6" />
               <Text style={styles.loadingText}>Đang tải tài liệu...</Text>
             </View>
-          ) : files.length === 0 ? (
+          ) : loadError ? (
             <View style={styles.emptyCard}>
-              <MaterialIcons name="cloud-off" size={48} color="#D1D5DB" />
-              <Text style={styles.emptyText}>Chưa có tài liệu nào</Text>
+              <MaterialIcons name="error-outline" size={48} color="#DC2626" />
+              <Text style={styles.emptyText}>{loadError}</Text>
+              <TouchableOpacity onPress={loadForm} style={styles.fileActionButton}>
+                <MaterialIcons name="refresh" size={20} color="#3B82F6" />
+                <Text style={styles.fileActionText}>Tải lại</Text>
+              </TouchableOpacity>
+            </View>
+          ) : !form || form.rows.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <MaterialIcons name="inbox" size={48} color="#D1D5DB" />
+              <Text style={styles.emptyText}>Kế hoạch chưa có tiêu chí đánh giá</Text>
             </View>
           ) : (
             <View style={styles.documentContainer}>
@@ -228,6 +268,27 @@ const ConfirmationDetailScreen = () => {
                 <Text style={styles.formTitle}>
                   PHIẾU ĐÁNH GIÁ KẾT QUẢ RÈN LUYỆN CHO SINH VIÊN
                 </Text>
+
+                {form.info && (
+                  <View style={{ marginBottom: 12 }}>
+                    {[
+                      ['Họ tên', form.info.fullName],
+                      ['Mã số SV', form.info.studentCode],
+                      ['Lớp', form.info.className],
+                      ['Khóa', form.info.cohort],
+                      ['Khoa', form.info.faculty],
+                      ['Ngày sinh', form.info.birthDate],
+                      ['Học kỳ', form.info.semester],
+                      ['Năm học', form.info.schoolYear],
+                    ]
+                      .filter(([, v]) => Boolean(v))
+                      .map(([label, value]) => (
+                        <Text key={label} style={styles.cellText}>
+                          {label}: <Text style={{ fontWeight: '600' }}>{value}</Text>
+                        </Text>
+                      ))}
+                  </View>
+                )}
 
                 {/* Evaluation Table */}
                 <View style={styles.tableContainer}>
@@ -253,27 +314,29 @@ const ConfirmationDetailScreen = () => {
                       </View>
 
                       {/* Table Rows */}
-                      {renderEvaluationRows(files)}
+                      {renderEvaluationRows()}
                     </View>
                   </ScrollView>
                 </View>
 
-                {/* File Actions */}
-                <View style={styles.fileActions}>
-                  {files.map((file, index) => (
+                {/* Lưu điểm tự đánh giá */}
+                {form.rows.some((r) => r.editable) && (
+                  <View style={styles.fileActions}>
                     <TouchableOpacity
-                      key={file.ID}
-                      style={styles.fileActionButton}
-                      onPress={() => handleFilePress(file)}
+                      style={[styles.fileActionButton, { justifyContent: 'center' }]}
+                      onPress={handleSave}
+                      disabled={saving}
                       activeOpacity={0.7}
                     >
-                      <MaterialIcons name="cloud-download" size={20} color="#3B82F6" />
-                      <Text style={styles.fileActionText} numberOfLines={1}>
-                        {file.TEN}
-                      </Text>
+                      {saving ? (
+                        <ActivityIndicator size="small" color="#3B82F6" />
+                      ) : (
+                        <MaterialIcons name="save" size={20} color="#3B82F6" />
+                      )}
+                      <Text style={styles.fileActionText}>Lưu điểm tự đánh giá</Text>
                     </TouchableOpacity>
-                  ))}
-                </View>
+                  </View>
+                )}
               </View>
             </View>
           )}
@@ -285,13 +348,13 @@ const ConfirmationDetailScreen = () => {
           <View style={styles.instructionItem}>
             <MaterialIcons name="info" size={20} color="#3B82F6" />
             <Text style={styles.instructionText}>
-              Nhấn vào tài liệu để xem hoặc tải về
+              Nhập điểm ở cột "SV tự đánh giá" rồi bấm Lưu; nhấn biểu tượng tải về để xem file minh chứng
             </Text>
           </View>
           <View style={styles.instructionItem}>
             <MaterialIcons name="info" size={20} color="#3B82F6" />
             <Text style={styles.instructionText}>
-              Hoàn thành đánh giá trước khi xin xác nhận
+              Nộp file minh chứng hiện làm trên cổng sinh viên web
             </Text>
           </View>
         </View>
@@ -301,6 +364,22 @@ const ConfirmationDetailScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  scoreInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    minWidth: 56,
+    textAlign: 'center',
+    fontSize: 14,
+    color: '#111827',
+    backgroundColor: '#FFFFFF',
+  },
+  scoreInputDirty: {
+    borderColor: '#F97316',
+    backgroundColor: '#FFF7ED',
+  },
   container: {
     flex: 1,
     backgroundColor: '#F3F4F6',

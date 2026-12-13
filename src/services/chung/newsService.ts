@@ -25,7 +25,7 @@ const PORTAL_IDS = {
   },
 } as const;
 
-const getPortalIds = async (): Promise<typeof PORTAL_IDS.student> => {
+const getPortalIds = async (): Promise<{ ungDungId: string; chucNangTinTucId: string }> => {
   try {
     const raw = await AsyncStorage.getItem('userData');
     if (raw) {
@@ -53,7 +53,8 @@ export interface NewsItem {
   ID: string;
   TIEUDE: string;
   MOTA: string | null;
-  NOIDUNG: string;
+  /** Bản mới của trường có thể không trả nội dung trong danh sách → lấy qua getNewsContent */
+  NOIDUNG: string | null;
   NGAYTAO: string;
   NGAYTAO_DD_MM_YYYY: string;
   NGAYTAO_YYYYMMDDHH24MISSFF3: string;
@@ -87,6 +88,13 @@ export interface NewsComment {
   NGAYTAO_YYYYMMDDHH24MISSFF3: string;
 }
 
+/** Tệp đính kèm tin (SV_Files/LayDanhSach như fetchNewsFiles của web) */
+export interface NewsFile {
+  id: string;
+  name: string;
+  url: string;
+}
+
 export interface NewsCategory {
   ID: string;
   TEN: string;
@@ -104,6 +112,24 @@ interface CachedData<T> {
   data: T;
   timestamp: number;
 }
+
+/** yyyy-mm-dd → dd/mm/yyyy (trường nhận dạng datepicker cũ); dạng khác giữ nguyên */
+const toUpstreamDate = (v?: string): string => {
+  const s = (v ?? '').trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
+};
+
+/** Data của phản hồi _MH: mã hoá (Data.B) hoặc mảng thường */
+const decodeList = <T,>(data: unknown, iM: string, errMsg: string): T[] => {
+  if (Array.isArray(data)) return data as T[];
+  const b = data && typeof data === 'object' ? (data as { B?: unknown }).B : undefined;
+  if (typeof b !== 'string') return [];
+  const decoded = AD(b, iM);
+  if (!decoded) throw new Error(errMsg);
+  const parsed = JSON.parse(decoded);
+  return Array.isArray(parsed) ? (parsed as T[]) : [];
+};
 
 class NewsService {
   private newsCache: CachedData<NewsItem[]> | null = null;
@@ -250,8 +276,9 @@ class NewsService {
         strNguoiThucHien_Id: userId,
         strChung_UngDung_Id: ids.ungDungId,
         strTuKhoa: params?.keyword || '',
-        strTuNgay: params?.fromDate || '',
-        strDenNgay: params?.toDate || '',
+        // Trường nhận dd/mm/yyyy (web đổi từ yyyy-mm-dd)
+        strTuNgay: toUpstreamDate(params?.fromDate),
+        strDenNgay: toUpstreamDate(params?.toDate),
         strChuyenMuc_Id: params?.categoryId || '',
         strDaoTao_CoCauToChuc_Id: params?.departmentId || '',
         dTinQuanTrong: params?.isImportant ?? -1,
@@ -286,13 +313,7 @@ class NewsService {
         throw new Error(temp.Message || 'Lỗi khi lấy danh sách tin tức');
       }
 
-      const dataNews = AD(temp.Data.B, requestBody.iM);
-      
-      if (!dataNews) { 
-        throw new Error('Không thể giải mã dữ liệu tin tức');
-      }
-
-      const newsData: NewsItem[] = JSON.parse(dataNews);
+      const newsData = decodeList<NewsItem>(temp.Data, requestBody.iM, 'Không thể giải mã dữ liệu tin tức');
       // console.log('[NewsService] ✅ News data parsed:', newsData.length, 'items');
       
       // Lưu vào cache nếu không có filter
@@ -362,13 +383,7 @@ class NewsService {
         throw new Error(temp.Message || 'Lỗi khi lấy danh sách đơn vị');
       }
 
-      const dataCategories = AD(temp.Data.B, requestBody.iM);
-      
-      if (!dataCategories) { 
-        throw new Error('Không thể giải mã dữ liệu đơn vị');
-      }
-
-      const categoriesData: NewsCategory[] = JSON.parse(dataCategories);
+      const categoriesData = decodeList<NewsCategory>(temp.Data, requestBody.iM, 'Không thể giải mã dữ liệu đơn vị');
       
       this.categoriesCache = {
         data: categoriesData,
@@ -400,6 +415,72 @@ class NewsService {
     } catch (error) {
       console.error('[NewsService] ❌ Error fetching news detail:', error);
       throw error;
+    }
+  }
+
+  /**
+   * Nội dung đầy đủ của 1 tin — pkg_tintuc.LayTinTuc_BangTin_ChiTiet (web fetchNewsDetail: bản mới
+   * của trường lấy nội dung tin theo chi tiết, danh sách chỉ để hiển thị). Lỗi → null (dùng NOIDUNG
+   * trong danh sách làm dự phòng như web).
+   */
+  async getNewsContent(newsId: string): Promise<string | null> {
+    try {
+      const token = await this.getAuthToken();
+      const userId = await this.getUserId();
+      const ids = await getPortalIds();
+      const key = 'DSA4FSgvFTQiHgMgLyYVKC8eAikoFSgkNQPP';
+      const requestBody = {
+        func: 'pkg_tintuc.LayTinTuc_BangTin_ChiTiet',
+        iM: 'AzzSystem',
+        strChucNang_Id: ids.chucNangTinTucId,
+        strNguoiThucHien_Id: userId,
+        strTinTuc_BangTin_Id: newsId,
+      };
+      const response = await fetch(`${BASE_URL}/TS_TinTuc_MH/${key}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ A: AE(JSON.stringify(requestBody), key) }),
+      });
+      if (!response.ok) return null;
+      const temp = await response.json();
+      if (!temp.Success || !temp.Data) return null;
+      const raw =
+        typeof temp.Data.B === 'string' ? JSON.parse(AD(temp.Data.B, requestBody.iM) || 'null') : temp.Data;
+      const d = (Array.isArray(raw) ? raw[0] : raw) as Partial<NewsItem> | null;
+      return d?.NOIDUNG ?? null;
+    } catch (error) {
+      console.warn('[NewsService] ⚠️ Error fetching news content:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Tệp đính kèm của tin — GET sinhvienapi SV_Files/LayDanhSach?strDuLieu_Id=<id tin> (như web).
+   */
+  async getNewsFiles(newsId: string): Promise<NewsFile[]> {
+    try {
+      const token = await this.getAuthToken();
+      const url = `${API_HOSTS.sinhVien}/SV_Files/LayDanhSach?strDuLieu_Id=${encodeURIComponent(newsId)}`;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) return [];
+      const json = await response.json();
+      if (!json?.Success || !Array.isArray(json.Data)) return [];
+      return (json.Data as Array<{ ID?: string; TENHIENTHI?: string; DUONGDAN?: string }>)
+        .map((f) => ({
+          id: String(f.ID ?? ''),
+          name: f.TENHIENTHI || 'File đính kèm',
+          url: f.DUONGDAN ? this.getImageUrl(f.DUONGDAN) || '' : '',
+        }))
+        .filter((f) => f.url);
+    } catch (error) {
+      console.warn('[NewsService] ⚠️ Error fetching news files:', error);
+      return [];
     }
   }
 
@@ -470,8 +551,8 @@ class NewsService {
     if (!imagePath) return null;
     if (imagePath.startsWith('http')) return imagePath;
     
-    // API trả về path dạng: "ApisTinTuc/Avatar/unsave_xxx.jpg"
-    return `${API_HOSTS.upload}/${imagePath}`;
+    // API trả về path dạng: "ApisTinTuc/Avatar/unsave_xxx.jpg" (có thể có "/" đầu)
+    return `${API_HOSTS.upload}/${imagePath.replace(/^\/+/, '')}`;
   }
 
   /**
@@ -526,13 +607,7 @@ class NewsService {
         throw new Error(temp.Message || 'Lỗi khi lấy danh sách bình luận');
       }
 
-      const dataComments = AD(temp.Data.B, requestBody.iM);
-      
-      if (!dataComments) { 
-        throw new Error('Không thể giải mã dữ liệu bình luận');
-      }
-
-      const commentsData: NewsComment[] = JSON.parse(dataComments);
+      const commentsData = decodeList<NewsComment>(temp.Data, requestBody.iM, 'Không thể giải mã dữ liệu bình luận');
       // console.log('[NewsService] ✅ Comments data parsed:', commentsData.length, 'items');
       
       return commentsData;
@@ -685,7 +760,8 @@ class NewsService {
   /**
    * Strip HTML tags và decode entities
    */
-  stripHtmlAndDecode(html: string): string {
+  stripHtmlAndDecode(html: string | null | undefined): string {
+    if (!html) return '';
     // Remove HTML tags
     let text = html.replace(/<[^>]*>/g, '\n');
     

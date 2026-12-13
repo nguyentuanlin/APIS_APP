@@ -1,7 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AE, AD } from '../../../crypto';
 import { API_HOSTS } from '../../config/apiHosts';
 
-const BASE_URL = `${API_HOSTS.sinhVien}/SV_ThongTin`;
+// Mã _MH của SV_ThongTin_MH (lấy nguyên từ web IUNEW-SinhVien src/lib/exam-schedule.ts)
+const KEY_PERIODS = 'DSA4BRIVKS4oBiggLw0oIikVKSgP'; // LayDSThoiGianLichThi
+const KEY_SUBJECTS = 'DSA4BRIJLiIRKSAvDSgiKRUpKAPP'; // LayDSHocPhanLichThi
+const KEY_SCHEDULE = 'DSA4BRINKCIpFSkoHgokCS4gIikVKSgP'; // LayDSLichThi_KeHoachThi
+const KEY_SCHEDULE_HISTORY = 'DSA4BRINKCIpFSkoHgokCS4gIikVKSgeDSgiKRI0'; // LayDSLichThi_KeHoachThi_LichSu
 
 // Utility function để đợi token sẵn sàng
 const waitForToken = async (maxAttempts = 10, delay = 500): Promise<string> => {
@@ -67,17 +72,15 @@ export interface ExamScheduleResponse {
   rsLichThiCaNhan: ExamScheduleItem[];
 }
 
+export interface ExamSubject {
+  ID: string;
+  /** "MÃ - Tên học phần" */
+  TEN: string;
+}
+
 export interface SemesterInfo {
   ID: string;
   THOIGIAN: string;
-}
-
-interface ApiResponse<T> {
-  Data: T;
-  Message: string;
-  Success: boolean;
-  Pager: any;
-  Id: any;
 }
 
 class ExamService {
@@ -153,34 +156,47 @@ class ExamService {
   }
 
   /**
-   * Lấy danh sách học kỳ có lịch thi
+   * Gọi SV_ThongTin_MH (mã = XOR tên hàm, lấy nguyên từ web src/lib/exam-schedule.ts).
+   * Trước đây app gọi GET không mã hoá SV_ThongTin/LayDSThoiGianLichThi (kèm userId bọc trong
+   * dấu nháy "…") và SV_ThongTin/LayDSLichThi_KeHoachThi — web đã chuyển hết sang _MH.
+   */
+  private async callMh<T>(key: string, payload: Record<string, unknown>): Promise<T | null> {
+    const token = await this.getAuthToken();
+    const userId = await this.getUserId();
+    const iM = 'AzzSystem';
+    const body = { iM, strNguoiThucHien_Id: userId, strChucNang_Id: '', ...payload };
+    const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/${key}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ A: AE(JSON.stringify(body), key) }),
+    });
+    if (!response.ok) {
+      throw new Error(
+        response.status === 401 || response.status === 403
+          ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+          : `Máy chủ trường trả lỗi (HTTP ${response.status})`,
+      );
+    }
+    const result = await response.json();
+    if (!result?.Success) throw new Error(result?.Message || 'Không lấy được dữ liệu lịch thi');
+    const data = result.Data;
+    if (data && typeof data === 'object' && typeof data.B === 'string') {
+      const decoded = AD(data.B, iM);
+      return decoded ? (JSON.parse(decoded) as T) : null;
+    }
+    return (data ?? null) as T | null;
+  }
+
+  /**
+   * Lấy danh sách học kỳ có lịch thi (LayDSThoiGianLichThi)
    */
   async getSemesters(): Promise<SemesterInfo[]> {
     try {
-      const token = await this.getAuthToken();
-      const userId = await this.getUserId();
-      
-      const url = `${BASE_URL}/LayDSThoiGianLichThi?strNguoiThucHien_Id="${userId}"`;
-      
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const result: ApiResponse<SemesterInfo[]> = await response.json();
-      
-      if (!result.Success) {
-        throw new Error(result.Message || 'Lỗi khi lấy danh sách học kỳ');
-      }
-
-      return result.Data || [];
+      const data = await this.callMh<SemesterInfo[]>(KEY_PERIODS, {});
+      return Array.isArray(data) ? data.filter((p) => p && p.ID) : [];
     } catch (error) {
       console.error('[ExamService] ❌ Error fetching semesters:', error);
       throw error;
@@ -188,38 +204,62 @@ class ExamService {
   }
 
   /**
-   * Lấy lịch thi theo học kỳ
+   * Học phần có lịch thi trong học kỳ (LayDSHocPhanLichThi) — ô lọc "Học phần" của web.
    */
-  async getExamSchedule(semesterId: string): Promise<ExamScheduleResponse> {
+  async getExamSubjects(semesterId: string): Promise<ExamSubject[]> {
+    type R = { ID?: string; DAOTAO_HOCPHAN_TEN?: string; DAOTAO_HOCPHAN_MA?: string };
+    const data = await this.callMh<R[]>(KEY_SUBJECTS, {
+      strDaoTao_ThoiGianDaoTao_Id: semesterId,
+      strTHI_DotThi_Id: '',
+      strDiem_ThanhPhanDiem_Id: '',
+    });
+    return (Array.isArray(data) ? data : [])
+      .map((r) => {
+        const code = String(r.DAOTAO_HOCPHAN_MA ?? '');
+        const name = String(r.DAOTAO_HOCPHAN_TEN ?? '');
+        return { ID: String(r.ID ?? ''), TEN: code ? `${code} - ${name}` : name };
+      })
+      .filter((r) => r.ID);
+  }
+
+  /**
+   * Lấy lịch thi theo học kỳ (LayDSLichThi_KeHoachThi; history = true → LayDSLichThi_KeHoachThi_LichSu
+   * như nút "Xem lịch sử" của web). subjectId rỗng = mọi học phần.
+   */
+  async getExamSchedule(semesterId: string, subjectId = '', history = false): Promise<ExamScheduleResponse> {
     try {
-      const token = await this.getAuthToken();
       const userId = await this.getUserId();
-      
-      const url = `${BASE_URL}/LayDSLichThi_KeHoachThi?strQLSV_NguoiHoc_Id=${userId}&strDaoTao_ThoiGianDaoTao_Id=${semesterId}&strDaoTao_HocPhan_Id=`;
-      
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
+      const data = await this.callMh<Partial<ExamScheduleResponse>>(history ? KEY_SCHEDULE_HISTORY : KEY_SCHEDULE, {
+        strQLSV_NguoiHoc_Id: userId,
+        strDaoTao_ThoiGianDaoTao_Id: semesterId,
+        strDaoTao_HocPhan_Id: subjectId,
       });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const result: ApiResponse<ExamScheduleResponse> = await response.json();
-      
-      if (!result.Success) {
-        throw new Error(result.Message || 'Lỗi khi lấy lịch thi');
-      }
-
-      return result.Data || { rsKeHoachThiChung: [], rsLichThiCaNhan: [] };
+      return {
+        rsKeHoachThiChung: Array.isArray(data?.rsKeHoachThiChung) ? data!.rsKeHoachThiChung! : [],
+        rsLichThiCaNhan: Array.isArray(data?.rsLichThiCaNhan) ? data!.rsLichThiCaNhan! : [],
+      };
     } catch (error) {
       console.error('[ExamService] ❌ Error fetching exam schedule:', error);
       throw error;
     }
+  }
+
+  /**
+   * Web cũ trả mã SV kèm tình trạng dự thi: "BKL220103 - Vắng thi có phép" → tách tình trạng.
+   */
+  getExamStatus(exam: ExamScheduleItem): string {
+    const raw = String(exam.QLSV_NGUOIHOC_MASO ?? '').trim();
+    const m = raw.match(/^(.*?)\s+-\s*(.*)$/);
+    return m ? m[2].trim() : '';
+  }
+
+  /** "Trắc nghiệm+ Tự luận./." → "Trắc nghiệm + Tự luận" (như cleanForm của web) */
+  cleanExamForm(v: string | null | undefined): string {
+    return String(v ?? '')
+      .replace(/(\s*\.\/\.?)+\s*$/, '')
+      .replace(/\s*\+\s*/g, ' + ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
   }
 
   /**
