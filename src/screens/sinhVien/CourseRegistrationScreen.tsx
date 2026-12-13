@@ -167,7 +167,8 @@ const CourseRegistrationScreen = () => {
               const result = await courseRegistrationService.registerCourse(
                 selectedPlan.ID,
                 selectedCourse.DAOTAO_HOCPHAN_ID,
-                courseClass.ID
+                courseClass.ID,
+                courseClass
               );
 
               if (result.Success) {

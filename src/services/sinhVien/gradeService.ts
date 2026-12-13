@@ -385,7 +385,8 @@ class GradeService {
       //   strNguoiThucHien_Id: userId.substring(0, 8) + '...',
       // });
 
-      const encryptionKey = 'CiQ1EDQgCS4iFSAxAiAPKSAv';
+      // Tên mới của KetQuaHocTapCaNhan (tên cũ CiQ1EDQgCS4iFSAxAiAPKSAv bị lộ, máy chủ có thể chặn) — như cổng SV mới
+      const encryptionKey = 'Fwiwit8SgTXObSGajWbQ3X6P';
       
       const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/${encryptionKey}`, {
         method: 'POST',

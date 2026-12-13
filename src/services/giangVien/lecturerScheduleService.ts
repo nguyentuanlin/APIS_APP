@@ -271,14 +271,14 @@ export const lecturerScheduleService = {
   },
 
   // Lịch giảng của 1 sinh viên trong khoảng tuần.
-  // Web: POST encrypted SV_ThongTin_MH/DSA4BRINKCIpAiAPKSAv
+  // Web: POST encrypted SV_ThongTin_MH/IUPc4pzv4x4eJVQiSMnn8bUP (tên mới của LayDSLichCaNhan, tên cũ DSA4BRINKCIpAiAPKSAv)
   // func: pkg_congthongtin_hssv_thongtin.LayDSLichCaNhan
   async getLichSinhVien(
     sinhVienId: string,
     ngayBatDau: string,
     ngayKetThuc: string
   ): Promise<LichGiangItem[]> {
-    const encKey = 'DSA4BRINKCIpAiAPKSAv';
+    const encKey = 'IUPc4pzv4x4eJVQiSMnn8bUP';
     const data = await callEncryptedPost<LichGiangItem[]>(
       API_HOSTS.sinhVien,
       `SV_ThongTin_MH/${encKey}`,

@@ -93,7 +93,8 @@ const CourseClassDetailScreen = () => {
               const result = await courseRegistrationService.registerCourse(
                 planId,
                 courseId,
-                courseClass.ID
+                courseClass.ID,
+                courseClass
               );
 
               if (result.Success) {

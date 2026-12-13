@@ -244,14 +244,14 @@ class ScheduleService {
         iM: 'ChaoLong'
       };
       
-      const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/DSA4BRINKCIpAiAPKSAv`, {
+      const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/IUPc4pzv4x4eJVQiSMnn8bUP`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
         },
         body: JSON.stringify({
-          A: AE(JSON.stringify(requestBody), 'DSA4BRINKCIpAiAPKSAv')
+          A: AE(JSON.stringify(requestBody), 'IUPc4pzv4x4eJVQiSMnn8bUP')
         }),
       });
 

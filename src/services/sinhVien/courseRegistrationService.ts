@@ -2,6 +2,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AE, AD } from '../../../crypto';
 import { API_HOSTS } from '../../config/apiHosts';
 
+// Đăng ký / hủy đăng ký học (đồng bộ cổng SV mới IUNEW-SinhVien, tên hàm mới 02/12/2026)
+const DKH_ACTION_DANGKY = 'DKH_DangKyMH/A28OymBAKYlGuRNpI0Dru4WP';
+const DKH_ACTION_HUY = 'DKH_DangKyMH/NAqAfAhhJ8TKh796Kk4zSL9P';
+const DKH_STRVAL_KEY = 'chaolong';
+
 // Interfaces
 export interface RegistrationPlan {
   ID: string;
@@ -37,6 +42,10 @@ export interface CourseClass {
   THUOCTINHLOP_MA: string;
   THUOCTINHLOP_TEN: string;
   LOPHOCPHANCHINH: number;
+  DAOTAO_CHUONGTRINH_ID?: string;
+  DANGKY_KEHOACHDANGKY_ID?: string;
+  DAOTAO_HOCPHAN_ID?: string;
+  MANHOMLOP?: string;
 }
 
 export interface StudyDay {
@@ -389,32 +398,65 @@ class CourseRegistrationService {
   }
 
   // Đăng ký học phần
-  async registerCourse(planId: string, courseId: string, classId: string): Promise<RegistrationResponse> {
+  /**
+   * Lưu đăng ký / hủy đăng ký — giống cổng SV mới (IUNEW-SinhVien src/lib/registration.ts):
+   * POST dangkyhocapi DKH_DangKyMH/<tên mới>, form `strVal` = AE(JSON, "chaolong") + strChucNang_Id,
+   * strNguoiThucHien_Id ngoài strVal. Tên hàm cũ DangKyHocTrucTiep / ThucHienHuyDangKyHoc đã bị
+   * đổi (tên cũ bị lộ, máy chủ có thể chặn), không dùng nữa.
+   */
+  private async saveDangKy(action: string, payload: Record<string, unknown>): Promise<RegistrationResponse> {
+    const token = await this.getAuthToken();
+    const userId = await this.getUserId();
+    const full = { strNguoiThucHien_Id: userId, strChucNang_Id: '', action, ...payload };
+    const form =
+      'strVal=' + encodeURIComponent(AE(JSON.stringify(full), DKH_STRVAL_KEY)) +
+      '&strChucNang_Id=' +
+      '&strNguoiThucHien_Id=' + encodeURIComponent(userId);
+    const response = await fetch(`${API_HOSTS.dangKyHoc}/${action}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        Accept: 'application/json, text/javascript, */*; q=0.01',
+        Authorization: `Bearer ${token}`,
+      },
+      body: form,
+    });
+    if (!response.ok) {
+      return { Success: false, Message: `Không kết nối được hệ thống đăng ký học (HTTP ${response.status})` };
+    }
+    const j = await response.json().catch(() => null);
+    if (!j) return { Success: false, Message: 'Không kết nối được hệ thống đăng ký học' };
+    const msg = typeof j.Message === 'string' || j.Message == null ? String(j.Message ?? '') : JSON.stringify(j.Message);
+    return { Success: Boolean(j.Success), Message: msg, Data: j.Id ?? null };
+  }
+
+  /**
+   * Đăng ký lớp học phần. classIds[0] = lớp chính, các id sau = lớp nhóm (TH/TL…) đi kèm.
+   * Chương trình / kế hoạch / học phần lấy từ dòng lớp nếu có (như web dùng dòng lớp chính).
+   */
+  async registerCourse(
+    planId: string,
+    courseId: string,
+    classId: string | string[],
+    lop?: Partial<{ DAOTAO_CHUONGTRINH_ID: string; DANGKY_KEHOACHDANGKY_ID: string; DAOTAO_HOCPHAN_ID: string }>,
+  ): Promise<RegistrationResponse> {
     try {
-      const token = await this.getAuthToken();
+      const ids = [...new Set((Array.isArray(classId) ? classId : [classId]).map((x) => String(x || '').trim()).filter(Boolean))];
+      if (!courseId || ids.length === 0) return { Success: false, Message: 'Thiếu tham số' };
       const userId = await this.getUserId();
-
-      // API đăng ký học phần (cần implement endpoint cụ thể)
-      const requestBody = {
-        func: 'pkg_dangkyhoc_chung.DangKyHocPhan',
-        iM: 'AzzSystem',
-        strDangKy_KeHoachDangKy_Id: planId,
-        strDaoTao_HocPhan_Id: courseId,
-        strLopHocPhan_Id: classId,
+      const chuongTrinhId = lop?.DAOTAO_CHUONGTRINH_ID || (await this.getChuongTrinhId());
+      const r = await this.saveDangKy(DKH_ACTION_DANGKY, {
+        strThuocTinhLop_Id: '',
+        strMaNhomLop: '',
+        dLaLopHocPhanChinh: 1,
         strQLSV_NguoiHoc_Id: userId,
-        strNguoiThucHien_Id: userId,
-        strChucNang_Id: '6D01F8288B3146BAA9864693699E6CD0',
-      };
-
-      // Placeholder - cần endpoint thực tế để đăng ký
-      console.log('[CourseRegistrationService] Register course request:', requestBody);
-      
-      // Tạm thời return success để test UI
-      return {
-        Success: true,
-        Message: 'Đăng ký học phần thành công',
-        Data: null
-      };
+        strDaoTao_ChuongTrinh_Id: chuongTrinhId,
+        strDangKy_KeHoachDangKy_Id: lop?.DANGKY_KEHOACHDANGKY_ID || planId,
+        strDaoTao_HocPhan_Id: lop?.DAOTAO_HOCPHAN_ID || courseId,
+        strDangKy_LopHocPhan_Ids: ids.join(','),
+      });
+      if (r.Success && !r.Message) r.Message = 'Đăng ký học phần thành công';
+      return r;
     } catch (error) {
       console.error('[CourseRegistrationService] Error registering course:', error);
       return {
@@ -424,32 +466,29 @@ class CourseRegistrationService {
     }
   }
 
-  // Hủy đăng ký học phần
-  async unregisterCourse(planId: string, courseId: string, classId: string): Promise<RegistrationResponse> {
+  /**
+   * Hủy đăng ký. dangKyLopHocPhanIds = DANGKY_LOPHOCPHAN_ID của dòng kết quả đăng ký; lớp thuộc nhóm
+   * (MANHOMLOP) thì truyền đủ các lớp cùng nhóm (như web hủy cả nhóm).
+   */
+  async unregisterCourse(
+    planId: string,
+    courseId: string,
+    dangKyLopHocPhanIds: string | string[],
+    chuongTrinhId?: string,
+  ): Promise<RegistrationResponse> {
     try {
-      const token = await this.getAuthToken();
+      const ids = (Array.isArray(dangKyLopHocPhanIds) ? dangKyLopHocPhanIds : [dangKyLopHocPhanIds]).filter(Boolean);
+      if (!courseId || ids.length === 0) return { Success: false, Message: 'Thiếu tham số' };
       const userId = await this.getUserId();
-
-      // API hủy đăng ký học phần (cần implement endpoint cụ thể)
-      const requestBody = {
-        func: 'pkg_dangkyhoc_chung.HuyDangKyHocPhan',
-        iM: 'AzzSystem',
+      const r = await this.saveDangKy(DKH_ACTION_HUY, {
+        strQLSV_NguoiHoc_Id: userId,
+        strDaoTao_ChuongTrinh_Id: chuongTrinhId || (await this.getChuongTrinhId()),
         strDangKy_KeHoachDangKy_Id: planId,
         strDaoTao_HocPhan_Id: courseId,
-        strLopHocPhan_Id: classId,
-        strQLSV_NguoiHoc_Id: userId,
-        strNguoiThucHien_Id: userId,
-        strChucNang_Id: '6D01F8288B3146BAA9864693699E6CD0',
-      };
-
-      console.log('[CourseRegistrationService] Unregister course request:', requestBody);
-      
-      // Tạm thời return success để test UI
-      return {
-        Success: true,
-        Message: 'Hủy đăng ký học phần thành công',
-        Data: null
-      };
+        strDangKy_LopHocPhan_Ids: ids.join(','),
+      });
+      if (r.Success && !r.Message) r.Message = 'Hủy đăng ký học phần thành công';
+      return r;
     } catch (error) {
       console.error('[CourseRegistrationService] Error unregistering course:', error);
       return {
