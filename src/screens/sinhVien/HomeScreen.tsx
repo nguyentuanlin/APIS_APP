@@ -10,10 +10,11 @@ import {
   RefreshControl,
   ActivityIndicator,
   Platform,
+  Modal,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../contexts/AuthContext';
 import CustomDrawer from '../../components/CustomDrawer';
 import NotificationModal from '../../components/NotificationModal';
@@ -138,8 +139,15 @@ const HomeScreen = () => {
 
   useEffect(() => {
     loadToday();
-    demPhieuChuaTraLoi().then(setPhieuKhaoSat);
   }, [loadToday]);
+
+  // Khảo sát sau ca thi BẮT BUỘC (UTT 2026-12-14): mỗi lần quay lại trang chủ đếm lại phiếu;
+  // còn phiếu thì hộp chặn không đóng được, chỉ có nút "Trả lời ngay".
+  useFocusEffect(
+    useCallback(() => {
+      demPhieuChuaTraLoi().then(setPhieuKhaoSat);
+    }, [])
+  );
 
   const onRefresh = async () => {
     setIsRefreshing(true);
@@ -305,6 +313,33 @@ const HomeScreen = () => {
             <MaterialIcons name="chevron-right" size={22} color="#B45309" />
           </TouchableOpacity>
         )}
+        <Modal
+          visible={phieuKhaoSat > 0}
+          transparent
+          animationType="fade"
+          onRequestClose={() => {}}
+        >
+          <View style={styles.surveyOverlay}>
+            <View style={styles.surveyBox}>
+              <MaterialIcons name="assignment-late" size={40} color="#B45309" />
+              <Text style={styles.surveyBoxTitle}>Khảo sát sau ca thi (bắt buộc)</Text>
+              <Text style={styles.surveyBoxText}>
+                Bạn có {phieuKhaoSat} phiếu khảo sát cần trả lời. Bạn được chọn ngẫu nhiên để đánh giá buổi thi vừa
+                qua, phiếu chỉ mất khoảng 1 phút. Bạn cần trả lời xong mới tiếp tục sử dụng được ứng dụng.
+              </Text>
+              <TouchableOpacity
+                style={styles.surveyBoxBtn}
+                activeOpacity={0.85}
+                onPress={() => {
+                  setPhieuKhaoSat(0);
+                  navigation.navigate('ExamSurvey' as never);
+                }}
+              >
+                <Text style={styles.surveyBoxBtnText}>Trả lời ngay</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
         {/* Quick action shortcuts */}
         <View style={styles.shortcutsRow}>
           {QUICK_ACTIONS.map((a) => (
@@ -876,6 +911,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#FCD34D',
   },
+  surveyOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  surveyBox: { width: '100%', maxWidth: 380, backgroundColor: '#fff', borderRadius: 16, padding: 22, alignItems: 'center' },
+  surveyBoxTitle: { marginTop: 10, fontSize: 17, fontWeight: '700', color: '#0F172A', textAlign: 'center' },
+  surveyBoxText: { marginTop: 8, fontSize: 14, color: '#475569', textAlign: 'center', lineHeight: 20 },
+  surveyBoxBtn: { marginTop: 18, backgroundColor: '#16A34A', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 28, alignSelf: 'stretch', alignItems: 'center' },
+  surveyBoxBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
   surveyBannerText: { flex: 1, color: '#92400E', fontSize: 13.5, fontWeight: '600' },
 });
 
