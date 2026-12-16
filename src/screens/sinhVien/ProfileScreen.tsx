@@ -8,15 +8,22 @@ import {
   Image,
   ActivityIndicator,
   RefreshControl,
+  StatusBar,
+  Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import { useAuth } from '../../contexts/AuthContext';
+import { useAdaptiveStyles } from '../../contexts/ThemeContext';
 import { scheduleService, StudentInfo } from '../../services/sinhVien/scheduleService';
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
   const { user } = useAuth();
+  const styles = useAdaptiveStyles(baseStyles);
   const [studentInfo, setStudentInfo] = useState<StudentInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -55,19 +62,12 @@ const ProfileScreen = () => {
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-        >
-          <MaterialIcons name="arrow-back" size={24} color="#1F2937" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Profile</Text>
-        <TouchableOpacity style={styles.editButton}>
-          <MaterialIcons name="edit" size={24} color="#3B82F6" />
-        </TouchableOpacity>
-      </View>
+      <StudentHeader
+        title="Hồ sơ sinh viên"
+        subtitle={studentInfo?.QLSV_NGUOIHOC_MASO ? `MSSV: ${studentInfo.QLSV_NGUOIHOC_MASO}` : undefined}
+        rightIcon="edit"
+        onRightPress={() => navigation.navigate('ProfileDetail' as never)}
+      />
 
       <ScrollView 
         style={styles.content}
@@ -90,7 +90,7 @@ const ProfileScreen = () => {
                 ) : (
                   <View style={styles.avatarPlaceholder}>
                     <Text style={styles.avatarText}>
-                      {formatStudentName().charAt(0) || 'S'}
+                      {(studentInfo?.QLSV_NGUOIHOC_TEN || formatStudentName()).trim().charAt(0).toUpperCase() || 'S'}
                     </Text>
                   </View>
                 )}
@@ -150,8 +150,8 @@ const ProfileScreen = () => {
             <View style={styles.detailItem}>
               <MaterialIcons name="location-on" size={20} color="#6B7280" />
               <View style={styles.detailContent}>
-                <Text style={styles.detailLabel}>Nơi sinh</Text>
-                <Text style={styles.detailValue}>{studentInfo.TTLL_KHICANBAOTINCHOAI_ODAU}</Text>
+                <Text style={styles.detailLabel}>Liên hệ khẩn cấp</Text>
+                <Text style={styles.detailValue}>{studentInfo.TTLL_KHICANBAOTINCHOAI_ODAU || 'Chưa cập nhật'}</Text>
               </View>
             </View>
 
@@ -227,43 +227,13 @@ const ProfileScreen = () => {
 
           <TouchableOpacity
             style={styles.optionItem}
-            onPress={() => {
-              // Có thể navigate đến màn hình chi tiết hoặc hiển thị modal
-              // console.log('Thông tin cá nhân clicked');
-            }}
-          >
-            <MaterialIcons name="person" size={24} color="#6B7280" />
-            <Text style={styles.optionText}>Thông tin cá nhân</Text>
-            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.optionItem}>
-            <MaterialIcons name="security" size={24} color="#6B7280" />
-            <Text style={styles.optionText}>Bảo mật</Text>
-            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.optionItem}>
-            <MaterialIcons name="notifications" size={24} color="#6B7280" />
-            <Text style={styles.optionText}>Thông báo</Text>
-            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.optionItem}>
-            <MaterialIcons name="language" size={24} color="#6B7280" />
-            <Text style={styles.optionText}>Ngôn ngữ</Text>
-            <MaterialIcons name="chevron-right" size={24} color="#9CA3AF" />
-          </TouchableOpacity>
-
-          <TouchableOpacity 
-            style={styles.optionItem}
             onPress={async () => {
-              // console.log('🧪 Testing Student Info API...');
               try {
-                const info = await scheduleService.getStudentInfo();
-                // console.log('✅ Student Info:', info);
-              } catch (error) {
-                console.error('❌ Error:', error);
+                await scheduleService.clearCache();
+                await onRefresh();
+                Alert.alert('Thành công', 'Đã làm mới thông tin sinh viên');
+              } catch (error: any) {
+                Alert.alert('Lỗi', error?.message || 'Không thể làm mới thông tin');
               }
             }}
           >
@@ -277,10 +247,10 @@ const ProfileScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
   header: {
     flexDirection: 'row',

@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import {
   View,
+  Text,
   StyleSheet,
   Modal,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   TextInput,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Text } from 'react-native';
 import { Instructor, StudyDay } from '../services/sinhVien/courseRegistrationService';
+import { useTheme, createAdaptiveStyleSheet } from '../contexts/ThemeContext';
 
-interface FilterOptions {
+export interface FilterOptions {
   studyDays: number[];
   registrationMethod: 'all' | 'registered' | 'available';
   searchText: string;
@@ -21,41 +23,36 @@ interface CourseFilterModalProps {
   visible: boolean;
   onClose: () => void;
   onApplyFilter: (filters: FilterOptions) => void;
-  availableInstructors: Instructor[]; // Giữ lại để tương thích, nhưng không sử dụng
+  availableInstructors: Instructor[];
   availableStudyDays: StudyDay[];
   currentFilters: FilterOptions;
 }
+
+const getShortDayName = (day: number): string => {
+  const shortNames = ['', '', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  return shortNames[day] || `T${day}`;
+};
 
 const CourseFilterModal: React.FC<CourseFilterModalProps> = ({
   visible,
   onClose,
   onApplyFilter,
-  availableInstructors,
   availableStudyDays,
   currentFilters,
 }) => {
+  useTheme();
   const [filters, setFilters] = useState<FilterOptions>(currentFilters);
 
   useEffect(() => {
     setFilters(currentFilters);
   }, [currentFilters, visible]);
 
-  const handleInstructorToggle = (instructorId: string) => {
-    // Bỏ function này vì không dùng giảng viên nữa
-    // setFilters(prev => ({
-    //   ...prev,
-    //   instructors: prev.instructors.includes(instructorId)
-    //     ? prev.instructors.filter(id => id !== instructorId)
-    //     : [...prev.instructors, instructorId]
-    // }));
-  };
-
   const handleStudyDayToggle = (day: number) => {
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
       studyDays: prev.studyDays.includes(day)
-        ? prev.studyDays.filter(d => d !== day)
-        : [...prev.studyDays, day]
+        ? prev.studyDays.filter((d) => d !== day)
+        : [...prev.studyDays, day],
     }));
   };
 
@@ -71,349 +68,269 @@ const CourseFilterModal: React.FC<CourseFilterModalProps> = ({
       searchText: '',
     };
     setFilters(resetFilters);
-  };
-
-  const getDayName = (day: number): string => {
-    const dayNames = ['', '', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
-    return dayNames[day] || `Thứ ${day}`;
-  };
-
-  const getShortDayName = (day: number): string => {
-    const shortNames = ['', '', '2', '3', '4', '5', '6', '7', 'CN'];
-    return shortNames[day] || day.toString();
+    onApplyFilter(resetFilters);
+    onClose();
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={styles.container}>
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-            <MaterialIcons name="close" size={24} color="#374151" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Bộ lọc tìm kiếm</Text>
-          <TouchableOpacity onPress={handleReset} style={styles.resetButton}>
-            <MaterialIcons name="refresh" size={24} color="#3B82F6" />
-          </TouchableOpacity>
-        </View>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <Pressable style={{ flex: 1, width: '100%' }} onPress={onClose} />
+        <View style={styles.sheet}>
+          <View style={styles.handle} />
 
-        <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-          {/* Search Input */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Tìm kiếm</Text>
-            <View style={styles.searchContainer}>
-              <MaterialIcons name="search" size={20} color="#9CA3AF" style={styles.searchIcon} />
+          <View style={styles.header}>
+            <Text style={styles.headerTitle}>Lọc lớp & học phần</Text>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+              <MaterialIcons name="close" size={19} color="#475569" />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView style={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            {/* Search Input */}
+            <Text style={styles.label}>Từ khóa học phần</Text>
+            <View style={styles.searchBox}>
+              <MaterialIcons name="search" size={18} color="#64748B" />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Tìm kiếm học phần..."
+                placeholder="Nhập mã hoặc tên học phần..."
                 value={filters.searchText}
-                onChangeText={(text) => setFilters(prev => ({ ...prev, searchText: text }))}
-                placeholderTextColor="#9CA3AF"
+                onChangeText={(text) => setFilters((prev) => ({ ...prev, searchText: text }))}
+                placeholderTextColor="#94A3B8"
               />
-            </View>
-          </View>
-
-          {/* Instructors Filter - Bỏ phần này */}
-          {/* 
-          {availableInstructors.length > 0 && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Giảng viên</Text>
-              {availableInstructors.map((instructor) => (
-                <TouchableOpacity
-                  key={instructor.ID}
-                  style={styles.checkboxItem}
-                  onPress={() => handleInstructorToggle(instructor.ID)}
-                >
-                  <View style={styles.checkbox}>
-                    {filters.instructors.includes(instructor.ID) && (
-                      <MaterialIcons name="check" size={16} color="#3B82F6" />
-                    )}
-                  </View>
-                  <Text style={styles.checkboxLabel}>
-                    {instructor.MASO} - {instructor.HODEM} {instructor.TEN}
-                  </Text>
+              {!!filters.searchText && (
+                <TouchableOpacity onPress={() => setFilters((prev) => ({ ...prev, searchText: '' }))}>
+                  <MaterialIcons name="close" size={17} color="#94A3B8" />
                 </TouchableOpacity>
-              ))}
+              )}
             </View>
-          )}
-          */}
 
-          {/* Study Days Filter */}
-          {availableStudyDays.length > 0 && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Thứ học</Text>
-              <View style={styles.dayGrid}>
-                {availableStudyDays.map((studyDay) => (
+            {/* Study Days */}
+            {availableStudyDays.length > 0 && (
+              <>
+                <Text style={styles.label}>Lọc lớp theo thứ học</Text>
+                <View style={styles.dayGrid}>
+                  {availableStudyDays.map((studyDay) => {
+                    const active = filters.studyDays.includes(studyDay.THUHOC);
+                    return (
+                      <TouchableOpacity
+                        key={studyDay.THUHOC}
+                        style={[styles.dayBtn, active && styles.dayBtnActive]}
+                        onPress={() => handleStudyDayToggle(studyDay.THUHOC)}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={[styles.dayText, active && styles.dayTextActive]}>
+                          {getShortDayName(studyDay.THUHOC)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </>
+            )}
+
+            {/* Status */}
+            <Text style={styles.label}>Trạng thái đăng ký</Text>
+            <View style={styles.statusRow}>
+              {(
+                [
+                  { key: 'all', label: 'Tất cả' },
+                  { key: 'available', label: 'Chưa ĐK' },
+                  { key: 'registered', label: 'Đã ĐK' },
+                ] as const
+              ).map((opt) => {
+                const active = filters.registrationMethod === opt.key;
+                return (
                   <TouchableOpacity
-                    key={studyDay.THUHOC}
-                    style={[
-                      styles.dayButton,
-                      filters.studyDays.includes(studyDay.THUHOC) && styles.dayButtonSelected
-                    ]}
-                    onPress={() => handleStudyDayToggle(studyDay.THUHOC)}
+                    key={opt.key}
+                    style={[styles.statusPill, active && styles.statusPillActive]}
+                    onPress={() => setFilters((prev) => ({ ...prev, registrationMethod: opt.key }))}
+                    activeOpacity={0.75}
                   >
-                    <Text style={[
-                      styles.dayButtonText,
-                      filters.studyDays.includes(studyDay.THUHOC) && styles.dayButtonTextSelected
-                    ]}>
-                      {getShortDayName(studyDay.THUHOC)}
+                    <Text style={[styles.statusText, active && styles.statusTextActive]}>
+                      {opt.label}
                     </Text>
                   </TouchableOpacity>
-                ))}
-              </View>
+                );
+              })}
             </View>
-          )}
+          </ScrollView>
 
-          {/* Registration Method Filter */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Phương án đăng ký</Text>
-            
-            <TouchableOpacity
-              style={styles.radioItem}
-              onPress={() => setFilters(prev => ({ ...prev, registrationMethod: 'all' }))}
-            >
-              <View style={styles.radio}>
-                {filters.registrationMethod === 'all' && (
-                  <View style={styles.radioSelected} />
-                )}
-              </View>
-              <Text style={styles.radioLabel}>Tất cả</Text>
+          <View style={styles.footer}>
+            <TouchableOpacity style={styles.resetBtn} onPress={handleReset} activeOpacity={0.75}>
+              <Text style={styles.resetText}>Đặt lại</Text>
             </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.radioItem}
-              onPress={() => setFilters(prev => ({ ...prev, registrationMethod: 'available' }))}
-            >
-              <View style={styles.radio}>
-                {filters.registrationMethod === 'available' && (
-                  <View style={styles.radioSelected} />
-                )}
-              </View>
-              <Text style={styles.radioLabel}>Chưa đăng ký</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.radioItem}
-              onPress={() => setFilters(prev => ({ ...prev, registrationMethod: 'registered' }))}
-            >
-              <View style={styles.radio}>
-                {filters.registrationMethod === 'registered' && (
-                  <View style={styles.radioSelected} />
-                )}
-              </View>
-              <Text style={styles.radioLabel}>Đã đăng ký</Text>
+            <TouchableOpacity style={styles.applyBtn} onPress={handleApply} activeOpacity={0.8}>
+              <MaterialIcons name="check" size={18} color="#FFFFFF" />
+              <Text style={styles.applyText}>Áp dụng</Text>
             </TouchableOpacity>
           </View>
-        </ScrollView>
-
-        {/* Action Buttons */}
-        <View style={styles.actionContainer}>
-          <TouchableOpacity style={styles.cancelButton} onPress={onClose}>
-            <Text style={styles.cancelButtonText}>Hủy</Text>
-          </TouchableOpacity>
-          
-          <TouchableOpacity style={styles.applyButton} onPress={handleApply}>
-            <MaterialIcons name="search" size={20} color="#FFFFFF" />
-            <Text style={styles.applyButtonText}>Tìm kiếm</Text>
-          </TouchableOpacity>
         </View>
       </View>
     </Modal>
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  overlay: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 26,
+    maxHeight: '80%',
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 10,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  closeButton: {
-    padding: 8,
-    borderRadius: 20,
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  resetButton: {
-    padding: 8,
-    borderRadius: 20,
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginBottom: 14,
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#111827',
+    fontSize: 16.5,
+    fontWeight: '800',
+    color: '#0F172A',
   },
-  content: {
-    flex: 1,
-    padding: 16,
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  section: {
-    marginBottom: 24,
+  body: {
+    flexGrow: 0,
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 12,
+  label: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+    marginBottom: 8,
+    marginTop: 4,
   },
-  searchContainer: {
+  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  searchIcon: {
-    marginRight: 12,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 42,
+    marginBottom: 14,
+    gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
-    color: '#111827',
-  },
-  checkboxItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderColor: '#D1D5DB',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  checkboxLabel: {
     fontSize: 14,
-    color: '#374151',
-    flex: 1,
+    color: '#0F172A',
+    paddingVertical: 0,
   },
   dayGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+    marginBottom: 14,
   },
-  dayButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayButtonSelected: {
-    backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
-  },
-  dayButtonText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#374151',
-  },
-  dayButtonTextSelected: {
-    color: '#FFFFFF',
-  },
-  radioItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  radio: {
-    width: 20,
-    height: 20,
+  dayBtn: {
+    width: 44,
+    height: 40,
     borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#D1D5DB',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  radioSelected: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#3B82F6',
-  },
-  radioLabel: {
-    fontSize: 14,
-    color: '#374151',
-    flex: 1,
-  },
-  actionContainer: {
-    flexDirection: 'row',
-    padding: 16,
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
-    gap: 12,
-  },
-  cancelButton: {
-    flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cancelButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#374151',
+  dayBtnActive: {
+    backgroundColor: '#1E3A8A',
+    borderColor: '#1E3A8A',
   },
-  applyButton: {
-    flex: 2,
+  dayText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  dayTextActive: {
+    color: '#FFFFFF',
+  },
+  statusRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  statusPill: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  statusPillActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#2563EB',
+  },
+  statusText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  statusTextActive: {
+    color: '#1D4ED8',
+    fontWeight: '700',
+  },
+  footer: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  resetBtn: {
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  applyBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#3B82F6',
+    gap: 6,
+    paddingVertical: 13,
     borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
+    backgroundColor: '#1E3A8A',
   },
-  applyButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
+  applyText: {
+    fontSize: 14.5,
+    fontWeight: '700',
     color: '#FFFFFF',
-    marginLeft: 8,
   },
-});
+}));
 
 export default CourseFilterModal;

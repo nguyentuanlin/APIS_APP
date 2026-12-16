@@ -2,12 +2,14 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { gradeService, GradeResponse } from '../../services/sinhVien/gradeService';
+import { useAdaptiveStyles } from '../../contexts/ThemeContext';
 
 interface FailedCoursesProps {
   gradeData: GradeResponse | null;
 }
 
 const FailedCourses: React.FC<FailedCoursesProps> = ({ gradeData }) => {
+  const styles = useAdaptiveStyles(baseStyles);
   if (!gradeData) return null;
 
   const failedCourses = gradeData.HOCPHAN_CHUAHOANTHANH || [];
@@ -107,7 +109,7 @@ const FailedCourses: React.FC<FailedCoursesProps> = ({ gradeData }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     padding: 16,
     gap: 12,

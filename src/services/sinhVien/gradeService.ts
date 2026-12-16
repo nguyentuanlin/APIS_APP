@@ -81,15 +81,24 @@ export interface HocPhanChuaHoanThanh {
   DIEM_DANHSACHHOC_TEN: string;
 }
 
+// Interface cho điểm thành phần của 1 học phần (LayDSDiemThanhPhanTheoTKHP)
+export interface ComponentScoreItem {
+  componentName: string;
+  score: string;
+  attempt: string;
+  examAttempt: string;
+}
+
 // Interface cho UI
 export interface GradeItem {
+  ID?: string;
   STT: number;
   MAHOCPHAN: string;
   TENHOCPHAN: string;
   SOTINCHI: number;
   LANHOC: number;
   LANTHI: number;
-  DIEMHE10: number;
+  DIEMHE10: number | null;
   DIEMHE4: number | null;
   DIEMCHU: string;
   DANHGIA: string;
@@ -221,9 +230,11 @@ export interface DiemRenLuyenResponse {
 }
 
 class GradeService {
-  private cacheKey = 'grade_data_cache';
+  private cacheKey = 'grade_data_cache_v2';
   private standardDataCacheKey = 'grade_standard_data_cache';
   private cacheExpiry = 30 * 60 * 1000; // 30 phút
+  private componentScoresCache = new Map<string, ComponentScoreItem[]>();
+  private gradesInFlight: Promise<GradeResponse> | null = null;
 
   private async getAuthToken(): Promise<string> {
     try {
@@ -352,95 +363,86 @@ class GradeService {
     }
   }
 
-  async getGrades(): Promise<GradeResponse> {
+  async getGrades(chuongTrinhIdOverride?: string): Promise<GradeResponse> {
     try {
       // Kiểm tra cache trước
       const cached = await this.getCachedData();
       if (cached) {
-        // console.log('[GradeService] Returning cached grade data');
         return cached;
       }
 
-      // console.log('[GradeService] Fetching grade data from API...');
-      
-      // Load dữ liệu chuẩn trước để tăng tốc
-      await this.loadStandardData();
-      
-      const token = await this.getAuthToken();
-      const userId = await this.getUserId();
-      const chuongTrinhId = await this.getChuongTrinhId();
-
-      const requestBody = {
-        func: 'pkg_congthongtin_hssv_thongtin.KetQuaHocTapCaNhan',
-        iM: 'AzzSystem',
-        strChucNang_Id: '458922CCB7064213A3D94F7511852261',
-        strQLSV_NguoiHoc_Id: userId,
-        strNguoiThucHien_Id: userId,
-        strDaoTao_ChuongTrinh_Id: chuongTrinhId,
-      };
-
-      // console.log('[GradeService] Request body:', {
-      //   ...requestBody,
-      //   strQLSV_NguoiHoc_Id: userId.substring(0, 8) + '...',
-      //   strNguoiThucHien_Id: userId.substring(0, 8) + '...',
-      // });
-
-      // Tên mới của KetQuaHocTapCaNhan (tên cũ CiQ1EDQgCS4iFSAxAiAPKSAv bị lộ, máy chủ có thể chặn) — như cổng SV mới
-      const encryptionKey = 'Fwiwit8SgTXObSGajWbQ3X6P';
-      
-      const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/${encryptionKey}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          A: AE(JSON.stringify(requestBody), encryptionKey)
-        }),
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('[GradeService] Response error:', errorText);
-        throw new Error(`HTTP error! status: ${response.status}`);
+      // Gộp các request getGrades() đang chạy song song
+      if (this.gradesInFlight) {
+        return await this.gradesInFlight;
       }
 
-      const temp = await response.json();
-      
-      // console.log('[GradeService] API Response:', {
-      //   Success: temp.Success,
-      //   Message: temp.Message,
-      //   hasData: !!temp.Data,
-      // });
-      
-      if (!temp.Success) {
-        throw new Error(temp.Message || 'Lỗi khi lấy điểm');
-      }
+      this.gradesInFlight = (async () => {
+        try {
+          // Lấy song song token, userId và chuongTrinhId (bỏ qua loadStandardData không dùng để giảm độ trễ)
+          const [token, userId, chuongTrinhId] = await Promise.all([
+            this.getAuthToken(),
+            this.getUserId(),
+            chuongTrinhIdOverride
+              ? Promise.resolve(chuongTrinhIdOverride)
+              : this.getChuongTrinhId(),
+          ]);
 
-      // Giải mã dữ liệu từ response
-      const decryptedData = AD(temp.Data.B, requestBody.iM);
-      
-      if (!decryptedData) {
-        throw new Error('Không thể giải mã dữ liệu điểm');
-      }
+          const requestBody = {
+            func: 'pkg_congthongtin_hssv_thongtin.KetQuaHocTapCaNhan',
+            iM: 'AzzSystem',
+            strChucNang_Id: '458922CCB7064213A3D94F7511852261',
+            strQLSV_NguoiHoc_Id: userId,
+            strNguoiThucHien_Id: userId,
+            strDaoTao_ChuongTrinh_Id: chuongTrinhId,
+          };
 
-      // console.log('[GradeService] Decrypted data length:', decryptedData.length);
-      
-      const apiData = JSON.parse(decryptedData);
-      
-      // console.log('[GradeService] Parsed data:', {
-      //   hasGrades: !!apiData.rsDiemKetThucHocPhan,
-      //   gradesCount: apiData.rsDiemKetThucHocPhan?.length || 0,
-      //   hasAvg: !!apiData.rsDiemTrungBinhChung,
-      //   avgCount: apiData.rsDiemTrungBinhChung?.length || 0,
-      // });
-      
-      // Transform dữ liệu từ API sang format UI
-      const transformedData = this.transformApiData(apiData);
-      
-      // Cache dữ liệu
-      await this.cacheData(transformedData);
-      return transformedData;
+          // Tên mới của KetQuaHocTapCaNhan (tên cũ CiQ1EDQgCS4iFSAxAiAPKSAv bị lộ, máy chủ có thể chặn) — như cổng SV mới
+          const encryptionKey = 'Fwiwit8SgTXObSGajWbQ3X6P';
+
+          const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/${encryptionKey}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              A: AE(JSON.stringify(requestBody), encryptionKey)
+            }),
+          });
+
+          if (!response.ok) {
+            const errorText = await response.text();
+            console.error('[GradeService] Response error:', errorText);
+            throw new Error(`HTTP error! status: ${response.status}`);
+          }
+
+          const temp = await response.json();
+
+          if (!temp.Success) {
+            throw new Error(temp.Message || 'Lỗi khi lấy điểm');
+          }
+
+          // Giải mã dữ liệu từ response
+          const decryptedData = AD(temp.Data.B, requestBody.iM);
+
+          if (!decryptedData) {
+            throw new Error('Không thể giải mã dữ liệu điểm');
+          }
+
+          const apiData = JSON.parse(decryptedData);
+
+          // Transform dữ liệu từ API sang format UI
+          const transformedData = this.transformApiData(apiData);
+
+          // Cache dữ liệu
+          await this.cacheData(transformedData);
+          return transformedData;
+        } finally {
+          this.gradesInFlight = null;
+        }
+      })();
+
+      return await this.gradesInFlight;
     } catch (error) {
       console.error('[GradeService] Error fetching grades:', error);
       throw error;
@@ -476,15 +478,25 @@ class GradeService {
         // Lấy số tín chỉ từ DAOTAO_HOCPHAN_HOCTRINH
         const tinChi = item.DAOTAO_HOCPHAN_HOCTRINH || 0;
 
+        const parsedDiem =
+          item.DIEM !== null && item.DIEM !== undefined && String(item.DIEM).trim() !== ''
+            ? Number(item.DIEM)
+            : null;
+        const parsedDiem4 =
+          item.DIEMQUYDOI !== null && item.DIEMQUYDOI !== undefined && String(item.DIEMQUYDOI).trim() !== ''
+            ? Number(item.DIEMQUYDOI)
+            : null;
+
         semester.DANHSACHDIEM.push({
+          ID: item.ID ? String(item.ID) : undefined,
           STT: semester.DANHSACHDIEM.length + 1,
           MAHOCPHAN: item.DAOTAO_HOCPHAN_MA || '',
           TENHOCPHAN: item.DAOTAO_HOCPHAN_TEN || '',
           SOTINCHI: tinChi,
           LANHOC: item.LANHOC || 1,
           LANTHI: item.LANTHI || 1,
-          DIEMHE10: item.DIEM || 0,
-          DIEMHE4: item.DIEMQUYDOI,
+          DIEMHE10: parsedDiem !== null && !Number.isNaN(parsedDiem) ? parsedDiem : null,
+          DIEMHE4: parsedDiem4 !== null && !Number.isNaN(parsedDiem4) ? parsedDiem4 : null,
           DIEMCHU: item.DIEMQUYDOI_TEN || '-',
           DANHGIA: item.DANHGIA_TEN || '',
           GHICHU: item.GHICHU || '',
@@ -633,13 +645,11 @@ class GradeService {
 
   async refreshGrades(): Promise<GradeResponse> {
     try {
-      // console.log('[GradeService] Refreshing grade data...');
       await this.clearCache();
-      // Xóa cache standard data để force reload
+      this.componentScoresCache.clear();
       await AsyncStorage.removeItem(this.standardDataCacheKey);
       return await this.getGrades();
     } catch (error) {
-      // console.error('[GradeService] Error refreshing grades:', error);
       throw error;
     }
   }
@@ -744,45 +754,132 @@ class GradeService {
     }
   }
 
+  // Lấy chi tiết điểm thành phần của 1 dòng điểm tổng kết học phần
+  async getComponentScores(tongKetId: string): Promise<ComponentScoreItem[]> {
+    if (!tongKetId) return [];
+    const cached = this.componentScoresCache.get(tongKetId);
+    if (cached) return cached;
+
+    const token = await this.getAuthToken();
+    const userId = await this.getUserId();
+
+    const requestBody = {
+      func: 'pkg_congthongtin_hssv_thongtin.LayDSDiemThanhPhanTheoTKHP',
+      iM: 'AzzSystem',
+      strChucNang_Id: '458922CCB7064213A3D94F7511852261',
+      strNguoiThucHien_Id: userId,
+      strDiem_NguoiHoc_TongKet_Id: tongKetId,
+    };
+
+    const encryptionKey = 'DSA4BRIFKCQsFSkgLykRKSAvFSkkLhUKCREP';
+
+    const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/${encryptionKey}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        A: AE(JSON.stringify(requestBody), encryptionKey),
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+
+    const temp = await response.json();
+    if (!temp.Success) {
+      throw new Error(temp.Message || 'Không lấy được điểm thành phần');
+    }
+
+    let rows: any[] = [];
+    if (temp.Data?.B) {
+      const decrypted = AD(temp.Data.B, requestBody.iM);
+      if (decrypted) {
+        const parsed = JSON.parse(decrypted);
+        rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.Data) ? parsed.Data : [];
+      }
+    } else if (Array.isArray(temp.Data)) {
+      rows = temp.Data;
+    }
+
+    const mapped: ComponentScoreItem[] = rows.map((r: any) => ({
+      componentName: String(r.DIEM_THANHPHANDIEM_TEN ?? '').trim() || 'Thành phần',
+      score: r.DIEM !== null && r.DIEM !== undefined ? String(r.DIEM) : '-',
+      attempt: String(r.LANHOC ?? '1'),
+      examAttempt: String(r.LANTHI ?? '1'),
+    }));
+
+    this.componentScoresCache.set(tongKetId, mapped);
+    return mapped;
+  }
+
   // Helper methods
-  formatGrade(grade: number | string | null): string {
-    if (grade === null || grade === undefined) {
+  formatGrade(grade: number | string | null | undefined): string {
+    if (grade === null || grade === undefined || grade === '') {
       return '-';
     }
     if (typeof grade === 'number') {
-      return grade.toFixed(2);
+      return Number.isNaN(grade) ? '-' : grade.toFixed(2);
     }
-    return grade.toString();
+    const trimmed = grade.toString().trim();
+    return trimmed === '' ? '-' : trimmed;
+  }
+
+  getAcademicRank(gpa4?: number | null): { label: string; color: string; bg: string } {
+    if (gpa4 === null || gpa4 === undefined || Number.isNaN(gpa4) || gpa4 <= 0) {
+      return { label: 'Chưa xếp loại', color: '#64748B', bg: '#F1F5F9' };
+    }
+    if (gpa4 >= 3.6) return { label: 'Xuất sắc', color: '#047857', bg: '#D1FAE5' };
+    if (gpa4 >= 3.2) return { label: 'Giỏi', color: '#1D4ED8', bg: '#DBEAFE' };
+    if (gpa4 >= 2.5) return { label: 'Khá', color: '#0369A1', bg: '#E0F2FE' };
+    if (gpa4 >= 2.0) return { label: 'Trung bình', color: '#B45309', bg: '#FEF3C7' };
+    return { label: 'Yếu / Cảnh báo', color: '#B91C1C', bg: '#FEE2E2' };
   }
 
   getGradeColor(diemChu: string): string {
-    switch (diemChu) {
+    switch ((diemChu || '').trim().toUpperCase()) {
       case 'A+':
       case 'A':
         return '#10B981'; // Green
       case 'B+':
       case 'B':
-        return '#3B82F6'; // Blue
+        return '#2563EB'; // Blue
       case 'C+':
       case 'C':
-        return '#F59E0B'; // Orange
+        return '#D97706'; // Amber
       case 'D+':
       case 'D':
-        return '#EF4444'; // Red
+        return '#EA580C'; // Orange
       case 'F':
-        return '#DC2626'; // Dark Red
+        return '#DC2626'; // Red
       default:
-        return '#6B7280'; // Gray
+        return '#64748B'; // Slate
     }
   }
 
-  getPassStatus(danhGia: string): { text: string; color: string } {
-    if (danhGia === 'Đạt') {
-      return { text: 'Đạt', color: '#10B981' };
-    } else if (danhGia === 'Không đạt') {
-      return { text: 'Không đạt', color: '#EF4444' };
+  getPassStatus(danhGia: string): { text: string; color: string; passed?: boolean } {
+    const raw = (danhGia || '').trim();
+    if (!raw) return { text: 'Chưa có', color: '#64748B' };
+    const norm = raw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    if (
+      norm.includes('khong dat') ||
+      norm.includes('chua dat') ||
+      norm.includes('truot') ||
+      norm.includes('hoc lai') ||
+      norm.includes('thi lai') ||
+      norm.includes('cam thi')
+    ) {
+      return { text: raw, color: '#DC2626', passed: false };
     }
-    return { text: danhGia, color: '#6B7280' };
+    if (norm.includes('dat') || norm.includes('hoan thanh') || norm.includes('qua')) {
+      return { text: raw, color: '#059669', passed: true };
+    }
+    return { text: raw, color: '#64748B' };
   }
 
   // Lấy danh sách quyết định cá nhân
@@ -1096,6 +1193,23 @@ class GradeService {
     } catch (error) {
       console.error('[GradeService] Error fetching diem ren luyen:', error);
       throw error;
+    }
+  }
+
+  /**
+   * Xóa toàn bộ cache điểm (RAM + AsyncStorage) khi đăng xuất hoặc đổi tài khoản
+   */
+  async clearCache(): Promise<void> {
+    try {
+      this.componentScoresCache.clear();
+      this.gradesInFlight = null;
+      await AsyncStorage.multiRemove([
+        this.cacheKey,
+        'grade_data_cache',
+        this.standardDataCacheKey,
+      ]);
+    } catch (error) {
+      console.warn('[GradeService] Could not clear grade cache:', error);
     }
   }
 }

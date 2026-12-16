@@ -9,6 +9,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Alert,
   Modal,
@@ -17,9 +18,8 @@ import {
   Linking,
   Image,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import StudentHeader from '../../components/StudentHeader';
 import { useNavigation } from '@react-navigation/native';
 import oneStopService, {
   type LookupItem,
@@ -32,6 +32,7 @@ import oneStopService, {
   type SrSummary,
 } from '../../services/sinhVien/oneStopService';
 import type { HsStoredFile } from '../../services/sinhVien/hsUploadService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 type IconName = React.ComponentProps<typeof MaterialIcons>['name'];
 type Option = { value: string; label: string };
@@ -95,7 +96,8 @@ const SelectBox = ({
         <MaterialIcons name="arrow-drop-down" size={24} color="#6B7280" />
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
           <View style={styles.selectSheet}>
             <Text style={styles.selectSheetTitle}>{label}</Text>
             <ScrollView style={{ maxHeight: 420 }}>
@@ -119,7 +121,7 @@ const SelectBox = ({
               )}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </View>
   );
@@ -135,6 +137,7 @@ type FormState = {
 };
 
 const OneStopServiceScreen = () => {
+  useTheme();
   const navigation = useNavigation();
 
   const [programs, setPrograms] = useState<SrProgram[]>([]);
@@ -330,12 +333,23 @@ const OneStopServiceScreen = () => {
   /** Lưu các ô đã đổi; trả về thông báo lỗi đầu tiên (null = ổn) */
   const saveChangedFields = async (st: FormState): Promise<string | null> => {
     if (!formData) return null;
+    const savedValues: Record<string, string> = {};
     for (const f of formData.fields) {
       const v = formValues[f.id] ?? '';
       if (v === f.value) continue;
       const r = await oneStopService.saveFormValue(programId, st.requestTypeId, st.requestId, f.id, v);
       if (!r.success) return r.message || 'Không lưu được thông tin biểu mẫu';
-      f.value = v;
+      savedValues[f.id] = v;
+    }
+    if (Object.keys(savedValues).length > 0) {
+      setFormData((prev) =>
+        prev
+          ? {
+              ...prev,
+              fields: prev.fields.map((f) => (f.id in savedValues ? { ...f, value: savedValues[f.id] } : f)),
+            }
+          : prev,
+      );
     }
     return null;
   };
@@ -490,23 +504,18 @@ const OneStopServiceScreen = () => {
 
   // ===================== Giao diện =====================
 
-  const header = (title: string, onBack: () => void) => (
-    <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backButton}>
-          <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>
-          {title}
-        </Text>
-        <View style={styles.backButton} />
-      </View>
-    </LinearGradient>
+  const header = (title: string, onBack: () => void, showRefresh = false) => (
+    <StudentHeader
+      title={title}
+      onBack={onBack}
+      rightIcon={showRefresh ? 'refresh' : undefined}
+      onRightPress={showRefresh ? onRefresh : undefined}
+    />
   );
 
   if (form) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
+      <View style={styles.container}>
         {header('Tạo yêu cầu', closeForm)}
         <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
           <View style={styles.card}>
@@ -614,7 +623,7 @@ const OneStopServiceScreen = () => {
             </View>
           </View>
         </ScrollView>
-      </SafeAreaView>
+      </View>
     );
   }
 
@@ -622,8 +631,8 @@ const OneStopServiceScreen = () => {
   const typeOptions = [{ value: '', label: '— Chọn dịch vụ —' }, ...types.map((t) => ({ value: t.id, label: t.name }))];
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      {header('Hệ thống một cửa', () => navigation.goBack())}
+    <View style={styles.container}>
+      {header('Hệ thống một cửa', () => navigation.goBack(), true)}
 
       <ScrollView
         style={styles.body}
@@ -746,7 +755,7 @@ const OneStopServiceScreen = () => {
 
       {/* Danh sách yêu cầu theo nhóm trạng thái */}
       <Modal visible={!!statusCat} animationType="slide" onRequestClose={() => setStatusCat(null)}>
-        <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <View style={styles.container}>
           {header(statusCat?.label ?? 'Danh sách yêu cầu', () => {
             setStatusCat(null);
             void loadOverview(programId);
@@ -831,14 +840,14 @@ const OneStopServiceScreen = () => {
               ))
             )}
           </ScrollView>
-        </SafeAreaView>
+        </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -994,6 +1003,6 @@ const styles = StyleSheet.create({
   btnPrimary: { backgroundColor: '#1E40AF' },
   btnOutline: { borderWidth: 1, borderColor: '#1E40AF', backgroundColor: '#FFFFFF' },
   btnDangerOutline: { borderWidth: 1, borderColor: '#FCA5A5', backgroundColor: '#FFFFFF' },
-});
+}));
 
 export default OneStopServiceScreen;

@@ -9,7 +9,7 @@
  *  - "Xem kết quả": kết quả công nhận theo bảng điểm và theo chứng chỉ (phí, khoa/đào tạo xác nhận).
  * Web cũng chưa có upload minh chứng ở trang này ("đang phát triển") → app không làm.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -24,10 +24,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
 import {
   cancelTranscript,
   deleteTranscriptRow,
@@ -52,10 +49,22 @@ import {
   type RecognitionResults,
   type RecognitionSubject,
 } from '../../services/sinhVien/gradeRecognitionService';
+import StudentHeader from '../../components/StudentHeader';
 import { SelectField, TextField } from './GradeRecognitionScreen';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
-const BLUE = '#1E40AF';
+const BLUE = '#1E3A8A';
 type TabKey = 'transcript' | 'certificate';
+type TranscriptFilter = 'all' | 'unregistered' | 'registered';
+
+const normalizeText = (s: unknown) =>
+  String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
 
 function formatMoney(n: number): string {
   return `${Math.round(n).toLocaleString('vi-VN')} đ`;
@@ -225,19 +234,12 @@ function TranscriptModal({
 
   return (
     <Modal visible animationType="slide" onRequestClose={() => !saving && onClose()}>
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}>
-          <TouchableOpacity onPress={onClose} disabled={saving} style={styles.backButton}>
-            <MaterialIcons name="close" size={24} color={BLUE} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.modalKicker}>Đăng ký công nhận từ bảng điểm</Text>
-            <Text style={styles.modalHeaderTitle} numberOfLines={2}>
-              {subject.subjectName} ({subject.subjectCode})
-            </Text>
-          </View>
-          <View style={styles.backButton} />
-        </View>
+      <View style={styles.container}>
+        <StudentHeader
+          title={subject.subjectName}
+          subtitle={`Công nhận từ bảng điểm · ${subject.subjectCode}`}
+          onBack={() => !saving && onClose()}
+        />
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
             {loading ? (
@@ -332,7 +334,7 @@ function TranscriptModal({
             </TouchableOpacity>
           </View>
         ) : null}
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
@@ -437,6 +439,8 @@ function CertificateTab({
     const req = ++levelReq.current;
     setLevels([]);
     setLevelId('');
+    setData(null);
+    setLoadError('');
     if (!cert) return;
     try {
       const r = await getLevels(type, cert);
@@ -455,6 +459,8 @@ function CertificateTab({
   const onTypeChange = async (v: string) => {
     if (v === typeId) return;
     setTypeId(v);
+    setData(null);
+    setLoadError('');
     const req = ++certReq.current;
     setCerts([]);
     setCertId('');
@@ -480,7 +486,16 @@ function CertificateTab({
   const onCertChange = (v: string) => {
     if (v === certId) return;
     setCertId(v);
+    setData(null);
+    setLoadError('');
     void loadLevels(typeId, v);
+  };
+
+  const onLevelChange = (v: string) => {
+    if (v === levelId) return;
+    setLevelId(v);
+    setData(null);
+    setLoadError('');
   };
 
   /** notify = true khi bấm "Xem thông tin"; tải lại sau khi lưu/đăng ký thì im lặng */
@@ -645,7 +660,7 @@ function CertificateTab({
           value={levelId}
           options={levels}
           placeholder="— Chọn chứng chỉ trước —"
-          onChange={setLevelId}
+          onChange={onLevelChange}
           disabled={levels.length === 0}
         />
         <View style={styles.btnRow}>
@@ -876,17 +891,12 @@ function ResultsModal({
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}>
-          <TouchableOpacity onPress={onClose} style={styles.backButton}>
-            <MaterialIcons name="close" size={24} color={BLUE} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.modalKicker}>Kết quả công nhận điểm</Text>
-            <Text style={styles.modalHeaderTitle} numberOfLines={2}>{planName || '—'}</Text>
-          </View>
-          <View style={styles.backButton} />
-        </View>
+      <View style={styles.container}>
+        <StudentHeader
+          title="Kết quả công nhận điểm"
+          subtitle={planName || undefined}
+          onBack={onClose}
+        />
         <ScrollView contentContainerStyle={styles.modalBody}>
           {loading ? (
             <View style={styles.loadingBox}>
@@ -910,7 +920,7 @@ function ResultsModal({
             </>
           )}
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
@@ -920,7 +930,7 @@ function ResultsModal({
 // =====================================================================
 
 const GradeRecognitionV3Screen = () => {
-  const navigation = useNavigation();
+  useTheme();
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState('');
   const [plans, setPlans] = useState<PlanOption[]>([]);
@@ -937,6 +947,8 @@ const GradeRecognitionV3Screen = () => {
   const [tab, setTab] = useState<TabKey>('transcript');
   const [resultsOpen, setResultsOpen] = useState(false);
   const [transcriptSubject, setTranscriptSubject] = useState<RecognitionSubject | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<TranscriptFilter>('all');
 
   const reloadSubjects = useCallback(async (plan: string, program: string, notify = false) => {
     if (!program) return;
@@ -996,72 +1008,180 @@ const GradeRecognitionV3Screen = () => {
   };
 
   const planName = plans.find((p) => p.id === planId)?.name ?? '';
+
+  const counts = useMemo(() => {
+    let registered = 0;
+    let unregistered = 0;
+    for (const s of subjects) {
+      if (s.hasStatus) registered++;
+      else unregistered++;
+    }
+    return { all: subjects.length, registered, unregistered };
+  }, [subjects]);
+
+  const filteredSubjects = useMemo(() => {
+    const q = normalizeText(searchQuery);
+    return subjects.filter((s) => {
+      if (statusFilter === 'registered' && !s.hasStatus) return false;
+      if (statusFilter === 'unregistered' && s.hasStatus) return false;
+      if (q) {
+        const hay = normalizeText(`${s.subjectCode} ${s.subjectName} ${s.statusName ?? ''}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [subjects, searchQuery, statusFilter]);
+
   const emptyMessage = loadError
     ? loadError
+    : searchQuery.trim() || statusFilter !== 'all'
+    ? 'Không có học phần nào khớp bộ lọc đang chọn'
     : searched
     ? 'Không tìm thấy kết quả phù hợp'
-    : 'Hãy chọn kế hoạch và chương trình rồi bấm Xem học phần.';
+    : 'Hãy chọn kế hoạch và chương trình để tải danh sách học phần.';
 
   const renderTranscriptTab = () => {
     if (loading) {
       return (
         <View style={styles.loadingBox}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+          <ActivityIndicator size="large" color="#2563EB" />
           <Text style={styles.loadingText}>Đang tải dữ liệu…</Text>
         </View>
       );
     }
-    if (subjects.length === 0) {
-      return (
-        <View style={styles.emptyBox}>
-          <MaterialIcons name={loadError ? 'error-outline' : 'inbox'} size={48} color="#9CA3AF" />
-          <Text style={styles.emptyText}>{emptyMessage}</Text>
-        </View>
-      );
-    }
-    return subjects.map((s, i) => (
-      <View key={s.id || `${s.subjectId}_${i}`} style={styles.card}>
-        <Text style={styles.checkName}>
-          {i + 1}. {s.subjectName}
-        </Text>
-        <Text style={styles.checkMeta}>
-          {s.subjectCode} · {s.credits || '—'} tín chỉ
-        </Text>
-        <View style={styles.kvRow}>
-          <Text style={styles.kvLabel}>Kết quả tích lũy</Text>
-          <Text style={styles.kvValue}>{s.currentResult || '—'}</Text>
-        </View>
-        <View style={styles.kvRow}>
-          <Text style={styles.kvLabel}>Kết quả công nhận mới</Text>
-          <Text style={[styles.kvValue, styles.orange]}>{s.newResult || '—'}</Text>
-        </View>
-        <View style={styles.kvRow}>
-          <Text style={styles.kvLabel}>Thông tin xác nhận</Text>
-          {s.statusName ? (
-            <Text style={[styles.badge, s.hasStatus ? styles.badgeOk : styles.badgeMuted]}>{s.statusName}</Text>
-          ) : (
-            <Text style={styles.kvValue}>—</Text>
-          )}
-        </View>
-        <TouchableOpacity style={styles.linkBtn} onPress={() => setTranscriptSubject(s)}>
-          <MaterialIcons name="description" size={16} color="#3B82F6" />
-          <Text style={styles.linkBtnText}>Từ bảng điểm</Text>
-        </TouchableOpacity>
-      </View>
-    ));
+    return (
+      <>
+        {subjects.length > 0 && (
+          <View style={styles.controlsWrap}>
+            <View style={styles.searchBox}>
+              <MaterialIcons name="search" size={19} color="#64748B" />
+              <TextInput
+                style={styles.searchInput}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Tìm mã hoặc tên học phần..."
+                placeholderTextColor="#94A3B8"
+                returnKeyType="search"
+              />
+              {!!searchQuery && (
+                <TouchableOpacity onPress={() => setSearchQuery('')}>
+                  <MaterialIcons name="close" size={18} color="#94A3B8" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterChipsRow}
+            >
+              {(
+                [
+                  { key: 'all', label: `Tất cả (${counts.all})` },
+                  { key: 'unregistered', label: `Chưa ĐK (${counts.unregistered})` },
+                  { key: 'registered', label: `Đã ĐK (${counts.registered})` },
+                ] as { key: TranscriptFilter; label: string }[]
+              ).map((c) => {
+                const active = statusFilter === c.key;
+                return (
+                  <TouchableOpacity
+                    key={c.key}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                    onPress={() => setStatusFilter(c.key)}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                      {c.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+
+        {filteredSubjects.length === 0 ? (
+          <View style={styles.emptyBox}>
+            <MaterialIcons name={loadError ? 'error-outline' : 'inbox'} size={46} color="#94A3B8" />
+            <Text style={styles.emptyText}>{emptyMessage}</Text>
+            {(searchQuery.trim() !== '' || statusFilter !== 'all') && (
+              <TouchableOpacity
+                style={styles.resetFilterBtn}
+                onPress={() => {
+                  setSearchQuery('');
+                  setStatusFilter('all');
+                }}
+              >
+                <Text style={styles.resetFilterText}>Xóa bộ lọc</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : (
+          filteredSubjects.map((s, i) => (
+            <TouchableOpacity
+              key={s.id || `${s.subjectId}_${i}`}
+              style={[styles.subjectCard, s.hasStatus && styles.subjectCardDone]}
+              onPress={() => setTranscriptSubject(s)}
+              activeOpacity={0.75}
+            >
+              <View style={styles.subjectHead}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.subjectTitle} numberOfLines={2}>
+                    {s.subjectName}
+                  </Text>
+                  <View style={styles.subjectMetaRow}>
+                    <Text style={styles.subjectCode}>{s.subjectCode}</Text>
+                    <Text style={styles.dot}>·</Text>
+                    <Text style={styles.checkMeta}>{s.credits || '—'} TC</Text>
+                    {s.statusName ? (
+                      <Text style={[styles.badge, s.hasStatus ? styles.badgeOk : styles.badgeMuted]}>
+                        {s.statusName}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+                <MaterialIcons name="chevron-right" size={19} color="#CBD5E1" />
+              </View>
+
+              <View style={styles.scoreStrip}>
+                <View style={styles.scoreCell}>
+                  <Text style={styles.scoreCellLabel}>Tích lũy</Text>
+                  <Text style={styles.scoreCellValue}>{s.currentResult || '—'}</Text>
+                </View>
+                <View style={styles.scoreDivider} />
+                <View style={styles.scoreCell}>
+                  <Text style={styles.scoreCellLabel}>Công nhận mới</Text>
+                  <Text style={[styles.scoreCellValue, !!s.newResult && styles.orange]}>
+                    {s.newResult || '—'}
+                  </Text>
+                </View>
+                <View style={[styles.linkBtn, s.hasStatus && styles.linkBtnDone]}>
+                  <MaterialIcons
+                    name={s.hasStatus ? 'edit' : 'description'}
+                    size={14}
+                    color={s.hasStatus ? '#059669' : '#1D4ED8'}
+                  />
+                  <Text style={[styles.linkBtnText, s.hasStatus && { color: '#059669' }]}>
+                    {s.hasStatus ? 'Xem / Sửa' : 'Nhập điểm'}
+                  </Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          ))
+        )}
+      </>
+    );
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', BLUE]}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký xin công nhận điểm</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Công nhận điểm"
+        subtitle={counts.all > 0 ? `${counts.registered} đã ĐK · ${counts.all} học phần` : undefined}
+        rightIcon="refresh"
+        onRightPress={() => void onRefresh()}
+        rightDisabled={refreshing}
+      />
 
       {booting ? (
         <View style={styles.loadingBox}>
@@ -1128,20 +1248,25 @@ const GradeRecognitionV3Screen = () => {
           <View style={styles.tabBar}>
             {(
               [
-                { key: 'transcript', label: 'Từ bảng điểm' },
-                { key: 'certificate', label: 'Từ chứng chỉ' },
+                { key: 'transcript', label: `Từ bảng điểm${counts.all > 0 ? ` (${counts.all})` : ''}`, icon: 'description' },
+                { key: 'certificate', label: 'Từ chứng chỉ', icon: 'workspace-premium' },
               ] as const
-            ).map((t) => (
-              <TouchableOpacity
-                key={t.key}
-                style={[styles.tabBtn, tab === t.key && styles.tabBtnActive]}
-                onPress={() => setTab(t.key)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === t.key }}
-              >
-                <Text style={[styles.tabText, tab === t.key && styles.tabTextActive]}>{t.label}</Text>
-              </TouchableOpacity>
-            ))}
+            ).map((t) => {
+              const active = tab === t.key;
+              return (
+                <TouchableOpacity
+                  key={t.key}
+                  style={[styles.tabBtn, active && styles.tabBtnActive]}
+                  onPress={() => setTab(t.key)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  activeOpacity={0.75}
+                >
+                  <MaterialIcons name={t.icon} size={16} color={active ? '#FFFFFF' : '#475569'} />
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
           {/* Cả 2 tab luôn gắn, chỉ ẩn tab không chọn: đổi tab không mất dữ liệu đang nhập ở tab chứng chỉ */}
@@ -1172,12 +1297,12 @@ const GradeRecognitionV3Screen = () => {
           onSaved={() => void reloadSubjects(planId, programId)}
         />
       ) : null}
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1212,16 +1337,74 @@ const styles = StyleSheet.create({
   linkBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-end',
-    marginTop: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 6,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: '#3B82F6',
+    borderColor: '#BFDBFE',
     gap: 4,
   },
-  linkBtnText: { color: '#3B82F6', fontSize: 13, fontWeight: '600' },
+  linkBtnDone: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+  linkBtnText: { color: '#1D4ED8', fontSize: 12, fontWeight: '700' },
+  controlsWrap: { marginBottom: 10, gap: 8 },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    height: 42,
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 14, color: '#0F172A', paddingVertical: 0 },
+  filterChipsRow: { flexDirection: 'row', gap: 6 },
+  filterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+  },
+  filterChipActive: { backgroundColor: '#1E3A8A' },
+  filterChipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  filterChipTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  resetFilterBtn: {
+    marginTop: 10,
+    backgroundColor: '#1E3A8A',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  resetFilterText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  subjectCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  subjectCardDone: { backgroundColor: '#FAFFFC', borderColor: '#BBF7D0' },
+  subjectHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 10 },
+  subjectTitle: { fontSize: 14.5, fontWeight: '700', color: '#0F172A', lineHeight: 20 },
+  subjectMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 4 },
+  subjectCode: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
+  dot: { fontSize: 12, color: '#CBD5E1' },
+  scoreStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  scoreCell: { flex: 1 },
+  scoreCellLabel: { fontSize: 10.5, color: '#64748B', fontWeight: '600' },
+  scoreCellValue: { fontSize: 13.5, color: '#0F172A', fontWeight: '700', marginTop: 1 },
+  scoreDivider: { width: 1, height: 24, backgroundColor: '#E2E8F0' },
   checkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
   checkName: { fontSize: 14, fontWeight: '600', color: '#111827' },
   checkMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
@@ -1280,11 +1463,33 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   dashedBtnText: { color: BLUE, fontWeight: '700' },
-  tabBar: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 12, marginBottom: 10, overflow: 'hidden' },
-  tabBtn: { flex: 1, paddingVertical: 12, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
-  tabBtnActive: { borderBottomColor: '#F97316' },
-  tabText: { fontSize: 14, color: '#6B7280', fontWeight: '600' },
-  tabTextActive: { color: '#F97316' },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 12,
+    gap: 4,
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 9,
+  },
+  tabBtnActive: {
+    backgroundColor: '#1E3A8A',
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  tabText: { fontSize: 13.5, color: '#475569', fontWeight: '600' },
+  tabTextActive: { color: '#FFFFFF', fontWeight: '700' },
   footer: { padding: 12, borderTopWidth: 1, borderTopColor: '#E5E7EB', backgroundColor: '#FFFFFF' },
   loadingBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 48 },
   loadingText: { marginTop: 12, color: '#6B7280', fontSize: 14 },
@@ -1325,6 +1530,6 @@ const styles = StyleSheet.create({
   modalKicker: { fontSize: 11, color: '#6B7280', textTransform: 'uppercase', textAlign: 'center' },
   modalHeaderTitle: { textAlign: 'center', fontSize: 15, fontWeight: '700', color: BLUE },
   modalBody: { padding: 12, paddingBottom: 32 },
-});
+}));
 
 export default GradeRecognitionV3Screen;

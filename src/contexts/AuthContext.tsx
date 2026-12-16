@@ -3,10 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 import { authService, User } from '../services/chung/authService';
 import { lecturerService, LECTURER_ROLE_CODE } from '../services/giangVien/lecturerService';
+import { onSessionExpired, resetSessionExpiredCooldown } from '../services/chung/sessionEvents';
 
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
+  isInitializing: boolean;
   error: string | null;
   login: (email: string, password: string) => Promise<void>;
   loginWithSSO: (info: { email?: string; name?: string; provider: 'google' | 'microsoft'; portalUrl?: string; tokenJWT?: string }) => Promise<void>;
@@ -20,6 +22,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isInitializing, setIsInitializing] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   const [sessionExpiresAt, setSessionExpiresAt] = useState<Date | null>(null);
@@ -74,35 +77,53 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     warningTimerRef.current = setTimeout(() => {
       Alert.alert(
         'Phiên làm việc sắp hết hạn',
-        'Phiên của bạn sắp hết hạn. Bạn muốn tiếp tục ca làm việc hay đăng xuất?',
+        'Phiên đăng nhập của bạn còn dưới 5 phút. Bạn nên đăng nhập lại để tránh gián đoạn thao tác.',
         [
           {
-            text: 'Đăng xuất',
+            text: 'Để sau',
+            style: 'cancel',
+          },
+          {
+            text: 'Đăng nhập lại',
             style: 'destructive',
             onPress: () => {
               logout();
             },
           },
+        ],
+        { cancelable: true },
+      );
+    }, fireIn);
+  };
+
+  const userRef = useRef<User | null>(null);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  // Kiểm tra authentication khi app khởi động
+  useEffect(() => {
+    checkAuth();
+  }, []);
+
+  // Lắng nghe sự kiện 401 toàn cục từ fetch / axios -> tự động đăng xuất sạch sẽ & đưa về Login
+  useEffect(() => {
+    return onSessionExpired(() => {
+      if (!userRef.current) return;
+      Alert.alert(
+        'Phiên đăng nhập đã hết hạn',
+        'Tài khoản của bạn đã hết hiệu lực hoặc được đăng nhập từ thiết bị khác. Vui lòng đăng nhập lại.',
+        [
           {
-            text: 'Tiếp tục ca làm việc',
-            onPress: async () => {
-              try {
-                logout();
-              } catch (err: any) {
-                console.error('[AuthContext] ❌ Gia hạn phiên thất bại:', err.message);
-                logout();
-              }
+            text: 'Đăng nhập lại',
+            onPress: () => {
+              logout();
             },
           },
         ],
         { cancelable: false },
       );
-    }, fireIn);
-  };
-
-  // Kiểm tra authentication khi app khởi động
-  useEffect(() => {
-    checkAuth();
+    });
   }, []);
 
   const checkAuth = async () => {
@@ -138,6 +159,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       console.error('Auth check error:', err);
     } finally {
       setIsLoading(false);
+      setIsInitializing(false);
     }
   };
 
@@ -234,8 +256,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
 
       // Đăng nhập
+      try {
+        const { gradeService } = await import('../services/sinhVien/gradeService');
+        await gradeService.clearCache();
+      } catch {}
       // console.log('[AuthContext] 📝 Gọi authService.login...');
       await authService.login(email, password);
+      resetSessionExpiredCooldown();
       // console.log('[AuthContext] ✅ Login service hoàn thành');
 
       // Lấy thông tin profile MỚI
@@ -400,6 +427,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       };
       await AsyncStorage.setItem('userData', JSON.stringify(ssoUser));
       const ssoUserWithPortal = await detectUserPortal(ssoUser);
+      resetSessionExpiredCooldown();
       setUser(ssoUserWithPortal);
 
       const expires = new Date(expiresAt);
@@ -410,6 +438,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       throw err;
     } finally {
       setIsLoading(false);
+      setIsInitializing(false);
     }
   };
 
@@ -470,9 +499,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       try {
         const { newsService } = await import('../services/chung/newsService');
         await newsService.clearCache();
-        // console.log('[AuthContext] ✅ Đã xóa cache của newsService');
       } catch (err) {
         console.warn('[AuthContext] ⚠️ Không thể xóa cache của newsService:', err);
+      }
+
+      try {
+        const { gradeService } = await import('../services/sinhVien/gradeService');
+        await gradeService.clearCache();
+      } catch (err) {
+        console.warn('[AuthContext] ⚠️ Không thể xóa cache của gradeService:', err);
       }
       
       // console.log('[AuthContext] 🎉 Đăng xuất hoàn tất! Tất cả dữ liệu đã được xóa.');
@@ -492,6 +527,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       value={{
         user,
         isLoading,
+        isInitializing,
         error,
         login,
         loginWithSSO,

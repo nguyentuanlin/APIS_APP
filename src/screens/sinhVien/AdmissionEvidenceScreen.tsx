@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import admissionEvidenceService, {
   type EvidenceRow,
   type EvidenceStudent,
@@ -31,6 +32,7 @@ import {
   hsPickImages,
   type HsPickedFile,
 } from '../../services/sinhVien/hsUploadService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 /** Mỗi lần lưu tối đa 10 tệp cho một loại hồ sơ (giống web) */
 const MAX_ROW_FILES = 10;
@@ -41,6 +43,7 @@ const sizeText = (n: number) =>
   n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 const AdmissionEvidenceScreen = () => {
+  useTheme();
   const navigation = useNavigation();
   const [student, setStudent] = useState<EvidenceStudent | null>(null);
   const [rows, setRows] = useState<EvidenceRow[] | null>(null);
@@ -209,16 +212,14 @@ const AdmissionEvidenceScreen = () => {
   );
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Minh chứng hồ sơ</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Minh chứng hồ sơ"
+        subtitle={rows ? `${rows.length} mục hồ sơ` : undefined}
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+        rightDisabled={loading || refreshing}
+      />
 
       <ScrollView
         style={styles.body}
@@ -332,12 +333,12 @@ const AdmissionEvidenceScreen = () => {
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -419,6 +420,6 @@ const styles = StyleSheet.create({
   errorText: { color: '#991B1B', marginLeft: 8, flex: 1, fontSize: 13 },
   emptyBox: { backgroundColor: '#FFFFFF', padding: 32, alignItems: 'center', borderRadius: 12 },
   emptyText: { color: '#9CA3AF', fontSize: 14, marginTop: 8, textAlign: 'center' },
-});
+}));
 
 export default AdmissionEvidenceScreen;

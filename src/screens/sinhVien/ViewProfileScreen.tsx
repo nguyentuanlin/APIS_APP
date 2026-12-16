@@ -13,9 +13,12 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { Text } from 'react-native';
+import StudentHeader from '../../components/StudentHeader';
 import profileService, { ProfileInfo } from '../../services/sinhVien/profileService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const ViewProfileScreen = () => {
+  useTheme();
   const navigation = useNavigation();
   const [loading, setLoading] = useState(true);
   const [profileData, setProfileData] = useState<ProfileInfo | null>(null);
@@ -39,63 +42,37 @@ const ViewProfileScreen = () => {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container}>
-        <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-          <View style={styles.header}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-              <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>Xem hồ sơ</Text>
-            <View style={styles.backButton} />
-          </View>
-        </LinearGradient>
+      <View style={styles.container}>
+        <StudentHeader title="Xem hồ sơ" />
 
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+          <ActivityIndicator size="large" color="#1E40AF" />
           <Text style={styles.loadingText}>Đang tải thông tin...</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   if (!profileData) {
     return (
-      <SafeAreaView style={styles.container}>
-        <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-          <View style={styles.header}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-              <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>Xem hồ sơ</Text>
-            <View style={styles.backButton} />
-          </View>
-        </LinearGradient>
+      <View style={styles.container}>
+        <StudentHeader title="Xem hồ sơ" rightIcon="refresh" onRightPress={loadProfile} />
 
         <View style={styles.emptyContainer}>
-          <MaterialIcons name="error-outline" size={64} color="#D1D5DB" />
+          <MaterialIcons name="error-outline" size={64} color="#CBD5E1" />
           <Text style={styles.emptyText}>Không thể tải thông tin hồ sơ</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Xem hồ sơ</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
-
-      <View style={styles.breadcrumb}>
-        <Text style={styles.breadcrumbText}>Profile</Text>
-        <MaterialIcons name="chevron-right" size={16} color="#6B7280" />
-        <Text style={styles.breadcrumbTextActive}>Xem hồ sơ</Text>
-      </View>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Xem hồ sơ"
+        rightIcon="edit"
+        onRightPress={() => navigation.navigate('ProfileDetail' as never)}
+      />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.mainCard}>
@@ -206,7 +183,7 @@ const ViewProfileScreen = () => {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
@@ -236,7 +213,7 @@ const FormGroup = ({ title, children }: { title: string; children: React.ReactNo
   </View>
 );
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F3F4F6',
@@ -458,6 +435,6 @@ const styles = StyleSheet.create({
     color: '#111827',
     backgroundColor: '#FFFFFF',
   },
-});
+}));
 
 export default ViewProfileScreen;

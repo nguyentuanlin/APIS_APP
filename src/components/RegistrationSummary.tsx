@@ -6,12 +6,14 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { Text } from 'react-native';
 import { Course } from '../services/sinhVien/courseRegistrationService';
+import { useTheme, createAdaptiveStyleSheet } from '../contexts/ThemeContext';
 
 interface RegistrationSummaryProps {
   courses: Course[];
 }
 
 const RegistrationSummary: React.FC<RegistrationSummaryProps> = ({ courses }) => {
+  useTheme();
   const registeredCourses = courses.filter(course => course.DADANGKY === 1);
   const totalCredits = registeredCourses.reduce((sum, course) => sum + course.DAOTAO_HOCPHAN_SOTINCHI, 0);
   const availableCourses = courses.filter(course => course.DADANGKY === 0);
@@ -74,7 +76,7 @@ const RegistrationSummary: React.FC<RegistrationSummaryProps> = ({ courses }) =>
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
@@ -160,6 +162,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#6B7280',
   },
-});
+}));
 
 export default RegistrationSummary;

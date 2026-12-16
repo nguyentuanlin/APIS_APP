@@ -8,12 +8,17 @@ import {
   Dimensions,
   ActivityIndicator,
   RefreshControl,
+  Alert,
+  StatusBar,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { financeService, FinanceSummary, FinanceItem, ReceiptItem } from '../../services/sinhVien/financeService';
 import { scheduleService, StudentInfo } from '../../services/sinhVien/scheduleService';
+import StudentHeader from '../../components/StudentHeader';
+import { useAdaptiveStyles } from '../../contexts/ThemeContext';
 import FinanceDetailModal from '../../components/FinanceDetailModal';
 import ReceiptDetailModal from '../../components/ReceiptDetailModal';
 import FastQRModal from '../../components/FastQRModal';
@@ -22,7 +27,7 @@ const { width } = Dimensions.get('window');
 
 const FinanceScreen = () => {
   const navigation = useNavigation();
-  const route = useRoute();
+  const styles = useAdaptiveStyles(baseStyles);
   const [financeSummary, setFinanceSummary] = useState<FinanceSummary | null>(null);
   const [studentInfo, setStudentInfo] = useState<StudentInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -68,7 +73,7 @@ const FinanceScreen = () => {
   const loadFinanceData = async () => {
     try {
       setLoading(true);
-      const [debtData, totalAmountItems, exemptionItems, paidItems, surplusItems, generalSurplusItems, receiptItems, surplusReceiptItems, invoiceItems, studentData] = await Promise.all([
+      const settled = await Promise.allSettled([
         financeService.getFinanceInfo(),
         financeService.getTotalAmountItems(),
         financeService.getExemptionItems(),
@@ -78,10 +83,40 @@ const FinanceScreen = () => {
         financeService.getReceiptItems(),
         financeService.getSurplusReceiptItems(),
         financeService.getInvoiceItems(),
-        scheduleService.getStudentInfo()
+        scheduleService.getStudentInfo(),
       ]);
-      
-      // Tính tổng các khoản
+
+      const pick = <T,>(idx: number, fallback: T): T =>
+        settled[idx].status === 'fulfilled' ? (settled[idx] as PromiseFulfilledResult<T>).value : fallback;
+
+      const debtData = pick<FinanceSummary>(0, {
+        totalAmount: 0,
+        totalPaid: 0,
+        totalDebt: 0,
+        totalExemption: 0,
+        totalSurplus: 0,
+        totalGeneralSurplus: 0,
+        totalReceipts: 0,
+        totalSurplusReceipts: 0,
+        totalInvoices: 0,
+        items: [],
+      });
+      const totalAmountItems = pick<FinanceItem[]>(1, []);
+      const exemptionItems = pick<FinanceItem[]>(2, []);
+      const paidItems = pick<FinanceItem[]>(3, []);
+      const surplusItems = pick<FinanceItem[]>(4, []);
+      const generalSurplusItems = pick<FinanceItem[]>(5, []);
+      const receiptItems = pick<ReceiptItem[]>(6, []);
+      const surplusReceiptItems = pick<ReceiptItem[]>(7, []);
+      const invoiceItems = pick<ReceiptItem[]>(8, []);
+      const studentData = pick<StudentInfo | null>(9, null);
+
+      const allFailed = settled.slice(0, 9).every((r) => r.status === 'rejected');
+      if (allFailed) {
+        setFinanceSummary(null);
+        return;
+      }
+
       const totalAmount = totalAmountItems.reduce((sum, item) => sum + (item.SOTIEN || 0), 0);
       const totalExemption = exemptionItems.reduce((sum, item) => sum + (item.SOTIEN || 0), 0);
       const totalPaid = paidItems.reduce((sum, item) => sum + (item.SOTIEN || 0), 0);
@@ -90,8 +125,7 @@ const FinanceScreen = () => {
       const totalReceipts = receiptItems.reduce((sum, item) => sum + (item.TONGTIEN || 0), 0);
       const totalSurplusReceipts = surplusReceiptItems.reduce((sum, item) => sum + (item.TONGTIEN || 0), 0);
       const totalInvoices = invoiceItems.reduce((sum, item) => sum + (item.TONGTIEN || 0), 0);
-      
-      // Merge dữ liệu
+
       const mergedData: FinanceSummary = {
         ...debtData,
         totalAmount,
@@ -111,7 +145,7 @@ const FinanceScreen = () => {
         totalInvoices,
         invoiceItems,
       };
-      
+
       setFinanceSummary(mergedData);
       setStudentInfo(studentData);
     } catch (error) {
@@ -146,11 +180,11 @@ const FinanceScreen = () => {
       // Đóng modal chi tiết trước khi mở QR modal
       setModalVisible(false);
       
-      // Đợi một chút để modal chi tiết đóng hoàn toàn
+      // Đợi animation đóng modal chi tiết hoàn tất trên iOS (~350-400ms) trước khi mở QR modal
       setTimeout(() => {
         setQrModalData({ qrUrl, paymentCode, amount, content });
         setQrModalVisible(true);
-      }, 100);
+      }, 420);
     } catch (error) {
       console.error('[FinanceScreen] Error opening QR modal:', error);
     }
@@ -243,8 +277,7 @@ const FinanceScreen = () => {
         setReceiptModalVisible(true);
         break;
       default:
-        // Tất cả các card khác chưa có API
-        alert(`Tính năng "${cardTitle}" đang được phát triển.\nAPI endpoint chưa có sẵn.`);
+        Alert.alert('Thông báo', `Tính năng "${cardTitle}" hiện chưa có dữ liệu.`);
         return;
     }
   };
@@ -347,7 +380,7 @@ const FinanceScreen = () => {
       );
     }
 
-    if (!financeSummary || !studentInfo) {
+    if (!financeSummary) {
       return (
         <View style={styles.errorContainer}>
           <MaterialIcons name="error-outline" size={48} color="#EF4444" />
@@ -366,8 +399,10 @@ const FinanceScreen = () => {
         {/* Student Info Header */}
         <View style={styles.studentInfoCard}>
           <View style={styles.studentInfoHeader}>
-            <Text style={styles.studentName}>
-              {`${studentInfo.QLSV_NGUOIHOC_HODEM} ${studentInfo.QLSV_NGUOIHOC_TEN}`.toUpperCase()}
+            <Text style={[styles.studentName, { flex: 1, marginRight: 8 }]} numberOfLines={2}>
+              {studentInfo
+                ? `${studentInfo.QLSV_NGUOIHOC_HODEM} ${studentInfo.QLSV_NGUOIHOC_TEN}`.toUpperCase()
+                : 'SINH VIÊN'}
             </Text>
             <View style={[
               styles.statusBadge, 
@@ -375,15 +410,37 @@ const FinanceScreen = () => {
             ]}>
               <Text style={styles.statusText}>
                 {financeSummary.totalDebt > 0 
-                  ? `Tổng nợ: -${financeService.formatCurrency(financeSummary.totalDebt)} đ`
+                  ? `Còn nợ: ${financeService.formatCurrency(financeSummary.totalDebt)} đ`
                   : 'Đã hoàn thành'
                 }
               </Text>
             </View>
           </View>
-          <Text style={styles.studentDetails}>
-            Mã: {studentInfo.QLSV_NGUOIHOC_MASO} - Lớp: {studentInfo.DAOTAO_LOPQUANLY_TEN}
-          </Text>
+          {studentInfo && (
+            <Text style={styles.studentDetails}>
+              Mã: {studentInfo.QLSV_NGUOIHOC_MASO} - Lớp: {studentInfo.DAOTAO_LOPQUANLY_TEN}
+            </Text>
+          )}
+          {financeSummary.totalDebt > 0 && (
+            <TouchableOpacity
+              onPress={() => navigation.navigate('OnlinePayment' as never)}
+              style={{
+                marginTop: 12,
+                backgroundColor: '#1E40AF',
+                borderRadius: 10,
+                paddingVertical: 10,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <MaterialIcons name="qr-code-2" size={18} color="#FFFFFF" />
+              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>
+                Thanh toán học phí trực tuyến
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Finance Cards Grid */}
@@ -418,30 +475,32 @@ const FinanceScreen = () => {
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-        >
-          <MaterialIcons name="arrow-back" size={24} color="#1F2937" />
-        </TouchableOpacity>
-        <View style={styles.headerCenter}>
-          <Text style={styles.breadcrumb}>Tài chính</Text>
-          <MaterialIcons name="chevron-right" size={16} color="#6B7280" />
-          <Text style={styles.breadcrumbActive}>Học phí</Text>
-        </View>
-        <TouchableOpacity style={styles.helpButton}>
-          <MaterialIcons name="help-outline" size={24} color="#6B7280" />
-        </TouchableOpacity>
-      </View>
-
-      {/* Tabs */}
-      {/* Đã bỏ phần tabs theo yêu cầu */}
+      <StudentHeader
+        title="Tài chính & Học phí"
+        subtitle={
+          financeSummary
+            ? financeSummary.totalDebt > 0
+              ? `Còn nợ: ${financeService.formatCurrency(financeSummary.totalDebt)}`
+              : 'Đã hoàn thành học phí'
+            : undefined
+        }
+        rightIcon="help-outline"
+        onRightPress={() =>
+          Alert.alert(
+            'Hướng dẫn thanh toán học phí',
+            '• Bấm vào từng thẻ để xem chi tiết các khoản thu, miễn giảm, phiếu thu và hóa đơn.\n• Để nộp học phí qua VietQR / VNPAY, chọn "Thanh toán học phí trực tuyến".',
+            [
+              { text: 'Đóng', style: 'cancel' },
+              { text: 'Thanh toán ngay', onPress: () => navigation.navigate('OnlinePayment' as never) },
+            ],
+          )
+        }
+      />
 
       {/* Content */}
       <ScrollView 
         style={styles.content}
+        contentContainerStyle={{ paddingBottom: 28 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
@@ -481,10 +540,10 @@ const FinanceScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
   header: {
     flexDirection: 'row',

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,27 +6,64 @@ import {
   ScrollView,
   RefreshControl,
   TouchableOpacity,
-  Alert,
-  ActivityIndicator,
-  SafeAreaView,
+  Pressable,
   Modal,
+  StatusBar,
+  TextInput,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { examService, ExamScheduleItem, SemesterInfo } from '../../services/sinhVien/examService';
+import {
+  examService,
+  ExamScheduleItem,
+  ExamSubject,
+  SemesterInfo,
+} from '../../services/sinhVien/examService';
+import { useTheme, useAdaptiveStyles } from '../../contexts/ThemeContext';
+
+type ExamFilter = 'all' | 'upcoming' | 'passed';
+
+const WEEKDAY_VN = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+
+const parseDateParts = (dateStr?: string | null) => {
+  const parts = String(dateStr || '').trim().split('/').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return null;
+  const [d, m, y] = parts;
+  const dt = new Date(y, m - 1, d);
+  return {
+    day: String(d).padStart(2, '0'),
+    month: String(m).padStart(2, '0'),
+    year: y,
+    weekday: WEEKDAY_VN[dt.getDay()] || '',
+  };
+};
 
 const ExamScheduleScreen: React.FC = () => {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useAdaptiveStyles(baseStyles);
+
   const [semesters, setSemesters] = useState<SemesterInfo[]>([]);
   const [selectedSemester, setSelectedSemester] = useState<string>('');
+  const [subjects, setSubjects] = useState<ExamSubject[]>([]);
+  const [selectedSubject, setSelectedSubject] = useState<string>('');
+  const [subjectSearch, setSubjectSearch] = useState('');
+
   const [personalExams, setPersonalExams] = useState<ExamScheduleItem[]>([]);
   const [generalExams, setGeneralExams] = useState<ExamScheduleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [examFilter, setExamFilter] = useState<'all' | 'upcoming' | 'passed'>('all');
-  const [showSemesterModal, setShowSemesterModal] = useState(false);
-  // Nút "Xem lịch sử" của web → LayDSLichThi_KeHoachThi_LichSu
+  const [loadError, setLoadError] = useState('');
+
+  const [examFilter, setExamFilter] = useState<ExamFilter>('all');
   const [history, setHistory] = useState(false);
+
+  const [showSemesterModal, setShowSemesterModal] = useState(false);
+  const [showSubjectModal, setShowSubjectModal] = useState(false);
+  const [detailExam, setDetailExam] = useState<{ item: ExamScheduleItem; isPersonal: boolean } | null>(null);
 
   useEffect(() => {
     loadSemesters();
@@ -34,25 +71,36 @@ const ExamScheduleScreen: React.FC = () => {
 
   useEffect(() => {
     if (selectedSemester) {
+      setSelectedSubject('');
+      examService
+        .getExamSubjects(selectedSemester)
+        .then(setSubjects)
+        .catch(() => setSubjects([]));
+    }
+  }, [selectedSemester]);
+
+  useEffect(() => {
+    if (selectedSemester) {
       loadExamSchedule();
     }
-  }, [selectedSemester, history]);
+  }, [selectedSemester, selectedSubject, history]);
 
   const loadSemesters = async () => {
     try {
       setLoading(true);
+      setLoadError('');
       const semesterList = await examService.getSemesters();
       setSemesters(semesterList);
-      
-      // Tự động chọn học kỳ hiện tại
+
       const currentSemester = examService.getCurrentSemester(semesterList);
       if (currentSemester) {
         setSelectedSemester(currentSemester.ID);
+      } else {
+        setLoading(false);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error loading semesters:', error);
-      Alert.alert('Lỗi', error instanceof Error && error.message ? error.message : 'Không thể tải danh sách học kỳ');
-    } finally {
+      setLoadError(error?.message || 'Không thể tải danh sách học kỳ.');
       setLoading(false);
     }
   };
@@ -60,19 +108,16 @@ const ExamScheduleScreen: React.FC = () => {
   const loadExamSchedule = async () => {
     try {
       setLoading(true);
-      const examData = await examService.getExamSchedule(selectedSemester, '', history);
-      
-      // Sắp xếp theo ngày
-      const sortedPersonal = examService.sortExamsByDate(examData.rsLichThiCaNhan);
-      const sortedGeneral = examService.sortExamsByDate(examData.rsKeHoachThiChung);
-      
-      setPersonalExams(sortedPersonal);
-      setGeneralExams(sortedGeneral);
-    } catch (error) {
+      setLoadError('');
+      const examData = await examService.getExamSchedule(selectedSemester, selectedSubject, history);
+
+      setPersonalExams(examService.sortExamsByDate(examData.rsLichThiCaNhan));
+      setGeneralExams(examService.sortExamsByDate(examData.rsKeHoachThiChung));
+    } catch (error: any) {
       console.error('Error loading exam schedule:', error);
       setPersonalExams([]);
       setGeneralExams([]);
-      Alert.alert('Lỗi', error instanceof Error && error.message ? error.message : 'Không thể tải lịch thi');
+      setLoadError(error?.message || 'Không thể tải lịch thi.');
     } finally {
       setLoading(false);
     }
@@ -80,688 +125,1517 @@ const ExamScheduleScreen: React.FC = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadExamSchedule();
+    if (!selectedSemester) {
+      await loadSemesters();
+    } else {
+      await loadExamSchedule();
+    }
     setRefreshing(false);
   };
 
-  // Filter exams based on selected filter
-  const filterExams = (exams: ExamScheduleItem[]) => {
-    if (examFilter === 'all') return exams;
-    
-    return exams.filter(exam => {
-      const isPassed = examService.isExamPassed(exam);
-      if (examFilter === 'passed') return isPassed;
-      if (examFilter === 'upcoming') return !isPassed;
-      return true;
+  const allExams = useMemo(() => [...personalExams, ...generalExams], [personalExams, generalExams]);
+
+  const counts = useMemo(() => {
+    let upcoming = 0;
+    let passed = 0;
+    allExams.forEach((ex) => {
+      if (examService.isExamPassed(ex)) passed += 1;
+      else upcoming += 1;
+    });
+    return { total: allExams.length, upcoming, passed };
+  }, [allExams]);
+
+  const filterList = (list: ExamScheduleItem[]) => {
+    if (examFilter === 'all') return list;
+    return list.filter((ex) => {
+      const passed = examService.isExamPassed(ex);
+      return examFilter === 'passed' ? passed : !passed;
     });
   };
 
-  const filteredPersonalExams = filterExams(personalExams);
-  const filteredGeneralExams = filterExams(generalExams);
+  const filteredPersonalExams = useMemo(() => filterList(personalExams), [personalExams, examFilter]);
+  const filteredGeneralExams = useMemo(() => filterList(generalExams), [generalExams, examFilter]);
 
-  const renderFilterButtons = () => (
-    <View style={styles.filterContainer}>
-      <Text style={styles.filterLabel}>Bộ lọc:</Text>
-      <View style={styles.filterButtons}>
-        <TouchableOpacity
-          style={[
-            styles.filterButton,
-            examFilter === 'all' && styles.filterButtonActive,
-          ]}
-          onPress={() => setExamFilter('all')}
-        >
-          <Text
-            style={[
-              styles.filterButtonText,
-              examFilter === 'all' && styles.filterButtonTextActive,
-            ]}
-          >
-            Tất cả
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[
-            styles.filterButton,
-            examFilter === 'upcoming' && styles.filterButtonActive,
-          ]}
-          onPress={() => setExamFilter('upcoming')}
-        >
-          <Text
-            style={[
-              styles.filterButtonText,
-              examFilter === 'upcoming' && styles.filterButtonTextActive,
-            ]}
-          >
-            Chưa thi
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[
-            styles.filterButton,
-            examFilter === 'passed' && styles.filterButtonActive,
-          ]}
-          onPress={() => setExamFilter('passed')}
-        >
-          <Text
-            style={[
-              styles.filterButtonText,
-              examFilter === 'passed' && styles.filterButtonTextActive,
-            ]}
-          >
-            Đã thi
-          </Text>
-        </TouchableOpacity>
-      </View>
-      <TouchableOpacity
-        style={styles.historyToggle}
-        onPress={() => setHistory((h) => !h)}
-        disabled={loading}
-      >
-        <MaterialIcons
-          name={history ? 'check-box' : 'check-box-outline-blank'}
-          size={20}
-          color={history ? '#007AFF' : '#9CA3AF'}
-        />
-        <Text style={styles.historyToggleText}>Xem lịch sử</Text>
-      </TouchableOpacity>
-    </View>
-  );
+  // Môn thi gần nhất chưa diễn ra
+  const nextExam = useMemo(() => {
+    const candidates = allExams.filter((ex) => !examService.isExamPassed(ex));
+    if (candidates.length === 0) return null;
+    return examService.sortExamsByDate(candidates)[0];
+  }, [allExams]);
 
-  const renderExamCard = (exam: ExamScheduleItem, isPersonal: boolean = false) => {
-    const isUpcoming = examService.isExamUpcoming(exam);
+  const nextExamDays = nextExam ? examService.daysUntilExam(nextExam.NGAYHOC) : null;
+
+  const selectedSemesterInfo = semesters.find((s) => s.ID === selectedSemester);
+  const selectedSubjectInfo = subjects.find((s) => s.ID === selectedSubject);
+
+  const filteredSubjects = useMemo(() => {
+    const q = subjectSearch.trim().toLowerCase();
+    if (!q) return subjects;
+    return subjects.filter((s) => s.TEN.toLowerCase().includes(q));
+  }, [subjects, subjectSearch]);
+
+  const formatCountdown = (days: number | null, passed: boolean) => {
+    if (passed) return 'Đã thi';
+    if (days === 0) return 'Hôm nay';
+    if (days === 1) return 'Ngày mai';
+    if (days != null && days > 1) return `Còn ${days} ngày`;
+    return 'Sắp thi';
+  };
+
+  const renderExamCard = (exam: ExamScheduleItem, isPersonal: boolean, idx: number) => {
     const isPassed = examService.isExamPassed(exam);
-    
+    const days = examService.daysUntilExam(exam.NGAYHOC);
+    const isUrgent = !isPassed && days != null && days <= 3;
+    const accent = isPassed ? '#94A3B8' : isUrgent ? '#DC2626' : '#2563EB';
+    const dateParts = parseDateParts(exam.NGAYHOC);
+    const room = exam.PHONGHOC_TEN || exam.PHONGHOC_MA || '';
+    const formClean = examService.cleanExamForm(exam.DANGKY_LOPHOCPHAN_TEN);
+    const statusText = isPersonal ? examService.getExamStatus(exam) : '';
+    const countdownLabel = formatCountdown(days, isPassed);
+
     return (
-      <View
-        key={exam.IDLICHHOC || `${exam.MAHOCPHAN}-${exam.NGAYHOC}`}
+      <TouchableOpacity
+        key={`${exam.IDLICHHOC || exam.MAHOCPHAN || 'ex'}_${exam.NGAYHOC}_${idx}`}
         style={[
-          styles.examCard,
-          isUpcoming && styles.upcomingExam,
-          isPassed && styles.passedExam,
+          styles.ticketCard,
+          { borderLeftColor: accent },
+          isPassed && styles.ticketCardPassed,
+          isUrgent && styles.ticketCardUrgent,
         ]}
+        activeOpacity={0.82}
+        onPress={() => setDetailExam({ item: exam, isPersonal })}
       >
-        <View style={styles.examHeader}>
-          <Text style={styles.subjectName}>{exam.TENHOCPHAN}</Text>
-          <Text style={styles.subjectCode}>{exam.MAHOCPHAN}</Text>
-        </View>
-        
-        <View style={styles.examDetails}>
-          <View style={styles.examRow}>
-            <Text style={styles.label}>Ngày thi:</Text>
-            <Text style={styles.value}>{examService.formatExamDate(exam.NGAYHOC)}</Text>
-          </View>
-          
-          <View style={styles.examRow}>
-            <Text style={styles.label}>Thời gian:</Text>
-            <Text style={styles.value}>
-              {examService.formatExamTime(exam)}
-              {exam.CATHI ? ` (${exam.CATHI})` : ''}
+        {/* Cột ngày bên trái */}
+        <View style={styles.ticketDateCol}>
+          {dateParts ? (
+            <>
+              <Text style={styles.ticketWeekday}>{dateParts.weekday}</Text>
+              <Text style={[styles.ticketDayNum, { color: isPassed ? '#64748B' : accent }]}>
+                {dateParts.day}
+              </Text>
+              <Text style={styles.ticketMonth}>TH {dateParts.month}</Text>
+            </>
+          ) : (
+            <Text style={styles.ticketMonth}>{exam.NGAYHOC || '--'}</Text>
+          )}
+
+          <View
+            style={[
+              styles.countdownMiniPill,
+              isPassed
+                ? styles.countdownMiniPassed
+                : isUrgent
+                  ? styles.countdownMiniUrgent
+                  : styles.countdownMiniUpcoming,
+            ]}
+          >
+            <Text
+              style={[
+                styles.countdownMiniText,
+                isPassed
+                  ? styles.countdownMiniTextPassed
+                  : isUrgent
+                    ? styles.countdownMiniTextUrgent
+                    : styles.countdownMiniTextUpcoming,
+              ]}
+              numberOfLines={1}
+            >
+              {countdownLabel}
             </Text>
           </View>
-          
-          <View style={styles.examRow}>
-            <Text style={styles.label}>Hình thức:</Text>
-            <Text style={styles.value}>{examService.cleanExamForm(exam.DANGKY_LOPHOCPHAN_TEN)}</Text>
-          </View>
-          
-          {isPersonal && exam.LANTHI != null && String(exam.LANTHI) !== '' && (
-            <View style={styles.examRow}>
-              <Text style={styles.label}>Lần thi:</Text>
-              <Text style={styles.value}>{String(exam.LANTHI)}</Text>
-            </View>
+        </View>
+
+        {/* Đường kẻ ngăn cách kiểu vé dự thi */}
+        <View style={styles.ticketDivider} />
+
+        {/* Nội dung chính bên phải */}
+        <View style={styles.ticketBody}>
+          <Text style={[styles.ticketTitle, isPassed && styles.ticketTitlePassed]} numberOfLines={2}>
+            {exam.TENHOCPHAN || '(Không tên học phần)'}
+          </Text>
+
+          {!!exam.MAHOCPHAN && (
+            <Text style={styles.ticketCode} numberOfLines={1}>
+              {exam.MAHOCPHAN}
+              {isPersonal && exam.LANTHI != null && String(exam.LANTHI) !== ''
+                ? ` · Lần thi ${exam.LANTHI}`
+                : ''}
+            </Text>
           )}
-          
-          {/* Web hiện PHONGHOC_TEN; app cũ chỉ đọc PHONGHOC_MA (có trường không trả) */}
-          {!!(exam.PHONGHOC_TEN || exam.PHONGHOC_MA) && (
-            <View style={styles.examRow}>
-              <Text style={styles.label}>Phòng thi:</Text>
-              <Text style={[styles.value, styles.roomText]}>{exam.PHONGHOC_TEN || exam.PHONGHOC_MA}</Text>
-            </View>
-          )}
-          
-          {isPersonal && exam.SOBAODANH && (
-            <View style={styles.examRow}>
-              <Text style={styles.label}>Số báo danh:</Text>
-              <Text style={[styles.value, styles.seatNumber]}>{exam.SOBAODANH}</Text>
+
+          {/* Hàng chip quan trọng nhất: Phòng thi & Số báo danh */}
+          {(!!room || (isPersonal && !!exam.SOBAODANH)) && (
+            <View style={styles.highlightChipsRow}>
+              {!!room && (
+                <View style={styles.roomChip}>
+                  <MaterialIcons name="location-on" size={13} color="#1E40AF" />
+                  <Text style={styles.roomChipText} numberOfLines={1}>
+                    {room}
+                  </Text>
+                </View>
+              )}
+              {isPersonal && !!exam.SOBAODANH && (
+                <View style={styles.sbdChip}>
+                  <MaterialIcons name="badge" size={13} color="#B45309" />
+                  <Text style={styles.sbdChipText}>SBD: {exam.SOBAODANH}</Text>
+                </View>
+              )}
             </View>
           )}
 
-          {isPersonal && !!examService.getExamStatus(exam) && (
-            <View style={styles.examRow}>
-              <Text style={styles.label}>Tình trạng:</Text>
-              <Text style={[styles.value, { color: '#B45309', fontWeight: '600' }]}>
-                {examService.getExamStatus(exam)}
+          {/* Giờ thi & Ca thi */}
+          <View style={styles.metaRow}>
+            <MaterialIcons name="schedule" size={14} color="#64748B" />
+            <Text style={styles.metaText} numberOfLines={1}>
+              {examService.formatExamTime(exam)}
+              {exam.CATHI ? ` · ${exam.CATHI}` : ''}
+            </Text>
+          </View>
+
+          {/* Hình thức thi */}
+          {!!formClean && (
+            <View style={styles.metaRow}>
+              <MaterialIcons name="edit-note" size={15} color="#64748B" />
+              <Text style={styles.metaText} numberOfLines={2}>
+                {formClean}
               </Text>
             </View>
           )}
-        </View>
-        
-        {isUpcoming && (
-          <View style={styles.upcomingBadge}>
-            <Text style={styles.upcomingText}>Sắp thi</Text>
-          </View>
-        )}
-        
-        {isPassed && (
-          <View style={styles.passedBadge}>
-            <Text style={styles.passedText}>Đã thi</Text>
-          </View>
-        )}
-      </View>
-    );
-  };
 
-  const renderSemesterPicker = () => {
-    const selectedSemesterInfo = semesters.find(s => s.ID === selectedSemester);
-    
-    return (
-      <>
-        <View style={styles.pickerContainer}>
-          <Text style={styles.pickerLabel}>Chọn học kỳ:</Text>
-          <TouchableOpacity
-            style={styles.customPicker}
-            onPress={() => setShowSemesterModal(true)}
-          >
-            <Text style={styles.pickerText}>
-              {selectedSemesterInfo 
-                ? examService.formatSemesterName(selectedSemesterInfo)
-                : '-- Chọn học kỳ --'
-              }
-            </Text>
-            <MaterialIcons name="keyboard-arrow-down" size={24} color="#666" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Custom Semester Modal */}
-        <Modal
-          visible={showSemesterModal}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={() => setShowSemesterModal(false)}
-        >
-          <TouchableOpacity
-            style={styles.modalOverlay}
-            activeOpacity={1}
-            onPress={() => setShowSemesterModal(false)}
-          >
-            <View style={styles.modalContent}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Chọn học kỳ</Text>
-                <TouchableOpacity
-                  onPress={() => setShowSemesterModal(false)}
-                  style={styles.closeButton}
-                >
-                  <MaterialIcons name="close" size={24} color="#666" />
-                </TouchableOpacity>
-              </View>
-              
-              <ScrollView style={styles.semesterList}>
-                {semesters.map((semester) => {
-                  const isSelected = semester.ID === selectedSemester;
-                  return (
-                    <TouchableOpacity
-                      key={semester.ID}
-                      style={[
-                        styles.semesterItem,
-                        isSelected && styles.semesterItemSelected,
-                      ]}
-                      onPress={() => {
-                        setSelectedSemester(semester.ID);
-                        setShowSemesterModal(false);
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.semesterItemText,
-                          isSelected && styles.semesterItemTextSelected,
-                        ]}
-                      >
-                        {examService.formatSemesterName(semester)}
-                      </Text>
-                      {isSelected && (
-                        <MaterialIcons name="check" size={20} color="#007AFF" />
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+          {/* Tình trạng đặc biệt (Vắng thi, Cấm thi...) */}
+          {!!statusText && (
+            <View style={styles.statusWarningPill}>
+              <MaterialIcons name="info" size={13} color="#B45309" />
+              <Text style={styles.statusWarningText}>{statusText}</Text>
             </View>
-          </TouchableOpacity>
-        </Modal>
-      </>
+          )}
+        </View>
+
+        <MaterialIcons name="chevron-right" size={20} color="#CBD5E1" style={{ alignSelf: 'center' }} />
+      </TouchableOpacity>
     );
   };
 
-  if (loading && !refreshing) {
+  const renderDetailSheet = () => {
+    if (!detailExam) return null;
+    const { item: exam, isPersonal } = detailExam;
+    const isPassed = examService.isExamPassed(exam);
+    const days = examService.daysUntilExam(exam.NGAYHOC);
+    const isUrgent = !isPassed && days != null && days <= 3;
+    const accent = isPassed ? '#64748B' : isUrgent ? '#DC2626' : '#1E40AF';
+    const room = exam.PHONGHOC_TEN || exam.PHONGHOC_MA || 'Chưa xếp phòng';
+    const formClean = examService.cleanExamForm(exam.DANGKY_LOPHOCPHAN_TEN);
+    const statusText = isPersonal ? examService.getExamStatus(exam) : '';
+
+    const rows = [
+      {
+        icon: 'event',
+        label: 'Ngày thi',
+        value: `${parseDateParts(exam.NGAYHOC)?.weekday ? `${parseDateParts(exam.NGAYHOC)?.weekday}, ` : ''}${exam.NGAYHOC || '--'}`,
+      },
+      {
+        icon: 'schedule',
+        label: 'Giờ thi & Ca thi',
+        value: `${examService.formatExamTime(exam)}${exam.CATHI ? ` (${exam.CATHI})` : ''}`,
+      },
+      {
+        icon: 'location-on',
+        label: 'Phòng thi',
+        value: room,
+      },
+      ...(formClean ? [{ icon: 'edit-note', label: 'Hình thức thi', value: formClean }] : []),
+      ...(isPersonal && exam.LANTHI != null && String(exam.LANTHI) !== ''
+        ? [{ icon: 'repeat', label: 'Lần thi', value: `Lần ${exam.LANTHI}` }]
+        : []),
+      ...(exam.TENLOPHOCPHAN
+        ? [{ icon: 'class', label: 'Lớp học phần', value: exam.TENLOPHOCPHAN }]
+        : []),
+      ...(statusText ? [{ icon: 'warning-amber', label: 'Tình trạng dự thi', value: statusText }] : []),
+      ...(exam.GHICHU ? [{ icon: 'notes', label: 'Ghi chú', value: exam.GHICHU }] : []),
+    ];
+
     return (
-      <SafeAreaView style={styles.container}>
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={styles.backButton}
+      <Modal
+        visible={!!detailExam}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDetailExam(null)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable style={styles.sheetBackdrop} onPress={() => setDetailExam(null)} />
+          <View
+            style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}
           >
-            <MaterialIcons name="arrow-back" size={24} color="#333" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Lịch thi</Text>
-          <View style={styles.headerRight} />
+            <View style={styles.sheetHandle} />
+
+            <View style={styles.sheetHeader}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <View style={styles.sheetBadgeRow}>
+                  <View style={[styles.sheetTypePill, { backgroundColor: `${accent}15` }]}>
+                    <MaterialIcons name="assignment" size={13} color={accent} />
+                    <Text style={[styles.sheetTypeText, { color: accent }]}>
+                      {isPersonal ? 'Lịch thi cá nhân' : 'Kế hoạch thi chung'}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.sheetTypePill,
+                      { backgroundColor: isPassed ? '#F1F5F9' : isUrgent ? '#FEF2F2' : '#EFF6FF' },
+                    ]}
+                  >
+                    <Text style={[styles.sheetTypeText, { color: accent }]}>
+                      {formatCountdown(days, isPassed)}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.sheetTitle}>{exam.TENHOCPHAN}</Text>
+                {!!exam.MAHOCPHAN && (
+                  <Text style={styles.sheetSubCode}>Mã học phần: {exam.MAHOCPHAN}</Text>
+                )}
+              </View>
+              <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setDetailExam(null)}>
+                <MaterialIcons name="close" size={20} color="#475569" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Ô nổi bật SBD & Phòng thi để xem nhanh trước cửa phòng thi */}
+            {(isPersonal && (exam.SOBAODANH || room !== 'Chưa xếp phòng')) && (
+              <View style={styles.quickPassRow}>
+                {!!exam.SOBAODANH && (
+                  <View style={[styles.quickPassBox, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+                    <Text style={[styles.quickPassLabel, { color: '#B45309' }]}>SỐ BÁO DANH</Text>
+                    <Text style={[styles.quickPassValue, { color: '#92400E' }]}>{exam.SOBAODANH}</Text>
+                  </View>
+                )}
+                <View style={[styles.quickPassBox, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
+                  <Text style={[styles.quickPassLabel, { color: '#1D4ED8' }]}>PHÒNG THI</Text>
+                  <Text style={[styles.quickPassValue, { color: '#1E3A8A' }]} numberOfLines={2}>
+                    {room}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380 }}>
+              <View style={styles.detailCard}>
+                {rows.map((r, idx) => (
+                  <View
+                    key={r.label}
+                    style={[styles.detailRow, idx < rows.length - 1 && styles.detailRowBorder]}
+                  >
+                    <View style={[styles.detailIconBox, { backgroundColor: `${accent}14` }]}>
+                      <MaterialIcons name={r.icon as any} size={17} color={accent} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.detailLabel}>{r.label}</Text>
+                      <Text style={styles.detailValue}>{r.value}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
         </View>
-        
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#007AFF" />
-          <Text style={styles.loadingText}>Đang tải lịch thi...</Text>
-        </View>
-      </SafeAreaView>
+      </Modal>
     );
-  }
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-        >
-          <MaterialIcons name="arrow-back" size={24} color="#333" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Lịch thi</Text>
-        <View style={styles.headerRight} />
-      </View>
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" />
 
-      {renderSemesterPicker()}
-      
-      {selectedSemester && renderFilterButtons()}
-      
+      {/* Header Gradient tràn full đỉnh StatusBar giống Trang chủ & Lịch học */}
+      <LinearGradient
+        colors={colors.headerGradient}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[styles.headerGradient, { paddingTop: Math.max(insets.top + 8, 44) }]}
+      >
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.headerIconBtn}
+            activeOpacity={0.75}
+          >
+            <MaterialIcons name="arrow-back" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+
+          <View style={styles.headerCenter}>
+            <Text style={styles.headerTitle}>Lịch thi</Text>
+            <Text style={styles.headerSubtitle}>
+              {loading
+                ? 'Đang tải dữ liệu...'
+                : `${counts.upcoming} sắp thi · ${counts.passed} đã thi`}
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.historyPillBtn, history && styles.historyPillBtnActive]}
+            onPress={() => setHistory((h) => !h)}
+            disabled={loading}
+            activeOpacity={0.8}
+          >
+            <MaterialIcons
+              name="history"
+              size={16}
+              color={history ? '#1E40AF' : '#FFFFFF'}
+            />
+            <Text style={[styles.historyPillText, history && styles.historyPillTextActive]}>
+              Lịch sử
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* 2 bộ chọn Học kỳ & Học phần gọn trong header */}
+        <View style={styles.selectorsRow}>
+          <TouchableOpacity
+            style={styles.selectorPill}
+            onPress={() => setShowSemesterModal(true)}
+            activeOpacity={0.8}
+          >
+            <MaterialIcons name="event-note" size={16} color="#DBEAFE" />
+            <Text style={styles.selectorPillText} numberOfLines={1}>
+              {selectedSemesterInfo
+                ? examService.formatSemesterName(selectedSemesterInfo)
+                : 'Chọn học kỳ'}
+            </Text>
+            <MaterialIcons name="keyboard-arrow-down" size={18} color="#DBEAFE" />
+          </TouchableOpacity>
+
+          {subjects.length > 0 && (
+            <TouchableOpacity
+              style={[
+                styles.selectorPill,
+                !!selectedSubject && styles.selectorPillHighlighted,
+              ]}
+              onPress={() => {
+                setSubjectSearch('');
+                setShowSubjectModal(true);
+              }}
+              activeOpacity={0.8}
+            >
+              <MaterialIcons
+                name="filter-list"
+                size={16}
+                color={selectedSubject ? '#1E40AF' : '#DBEAFE'}
+              />
+              <Text
+                style={[
+                  styles.selectorPillText,
+                  !!selectedSubject && styles.selectorPillTextHighlighted,
+                ]}
+                numberOfLines={1}
+              >
+                {selectedSubjectInfo ? selectedSubjectInfo.TEN : 'Tất cả học phần'}
+              </Text>
+              <MaterialIcons
+                name="keyboard-arrow-down"
+                size={18}
+                color={selectedSubject ? '#1E40AF' : '#DBEAFE'}
+              />
+            </TouchableOpacity>
+          )}
+        </View>
+      </LinearGradient>
+
+      {/* Thanh filter chip có đếm số lượng */}
+      {selectedSemester ? (
+        <View style={styles.filterBar}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterBarContent}
+          >
+            {(
+              [
+                { key: 'all', label: 'Tất cả', count: counts.total },
+                { key: 'upcoming', label: 'Chưa thi', count: counts.upcoming },
+                { key: 'passed', label: 'Đã thi', count: counts.passed },
+              ] as { key: ExamFilter; label: string; count: number }[]
+            ).map((tab) => {
+              const active = examFilter === tab.key;
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  style={[
+                    styles.filterChip,
+                    active &&
+                      (tab.key === 'upcoming'
+                        ? styles.filterChipUrgentActive
+                        : styles.filterChipActive),
+                  ]}
+                  onPress={() => setExamFilter(tab.key)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                    {tab.label}
+                  </Text>
+                  <View
+                    style={[styles.filterCountBadge, active && styles.filterCountBadgeActive]}
+                  >
+                    <Text
+                      style={[styles.filterCountText, active && styles.filterCountTextActive]}
+                    >
+                      {tab.count}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+
+            {!!selectedSubject && (
+              <TouchableOpacity
+                style={styles.clearFilterChip}
+                onPress={() => setSelectedSubject('')}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.clearFilterChipText}>Bỏ lọc môn</Text>
+                <MaterialIcons name="close" size={14} color="#1E40AF" />
+              </TouchableOpacity>
+            )}
+          </ScrollView>
+        </View>
+      ) : null}
+
       <ScrollView
         style={styles.scrollView}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 28, 36) },
+        ]}
+        showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#1E40AF" />
         }
       >
-        {selectedSemester ? (
+        {history && (
+          <View style={styles.historyBanner}>
+            <MaterialIcons name="history" size={16} color="#1E40AF" />
+            <Text style={styles.historyBannerText}>
+              Đang hiển thị lịch sử lịch thi (bao gồm các lần thi trước)
+            </Text>
+          </View>
+        )}
+
+        {loading && !refreshing ? (
+          <View style={styles.skeletonWrap}>
+            {[1, 2, 3].map((k) => (
+              <View key={k} style={styles.skeletonCard}>
+                <View style={styles.skeletonDate} />
+                <View style={{ flex: 1, gap: 8 }}>
+                  <View style={styles.skeletonLineLg} />
+                  <View style={styles.skeletonLineMd} />
+                  <View style={styles.skeletonLineSm} />
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : loadError ? (
+          <View style={styles.emptyCard}>
+            <View style={[styles.emptyIconCircle, { backgroundColor: '#FEF2F2' }]}>
+              <MaterialIcons name="cloud-off" size={32} color="#DC2626" />
+            </View>
+            <Text style={styles.emptyTitle}>Không tải được lịch thi</Text>
+            <Text style={styles.emptySubtitle}>{loadError}</Text>
+            <TouchableOpacity
+              style={styles.emptyPrimaryBtn}
+              onPress={selectedSemester ? loadExamSchedule : loadSemesters}
+            >
+              <MaterialIcons name="refresh" size={17} color="#FFFFFF" />
+              <Text style={styles.emptyPrimaryBtnText}>Thử lại</Text>
+            </TouchableOpacity>
+          </View>
+        ) : !selectedSemester ? (
+          <View style={styles.emptyCard}>
+            <View style={styles.emptyIconCircle}>
+              <MaterialIcons name="event-note" size={34} color="#2563EB" />
+            </View>
+            <Text style={styles.emptyTitle}>Chưa chọn học kỳ</Text>
+            <Text style={styles.emptySubtitle}>
+              Chọn một học kỳ ở phía trên để xem lịch thi chi tiết của bạn.
+            </Text>
+          </View>
+        ) : (
           <>
+            {/* Hero Card: Môn thi gần nhất */}
+            {nextExam && examFilter !== 'passed' && (
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() =>
+                  setDetailExam({
+                    item: nextExam,
+                    isPersonal: personalExams.includes(nextExam),
+                  })
+                }
+              >
+                <LinearGradient
+                  colors={
+                    nextExamDays != null && nextExamDays <= 1
+                      ? ['#DC2626', '#B91C1C']
+                      : ['#1E40AF', '#1E3A8A']
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.heroCard}
+                >
+                  <View style={styles.heroTopRow}>
+                    <View style={styles.heroLabelRow}>
+                      <MaterialIcons name="alarm" size={15} color="#FDE68A" />
+                      <Text style={styles.heroLabel}>MÔN THI GẦN NHẤT</Text>
+                    </View>
+                    <View style={styles.heroCountdownPill}>
+                      <Text style={styles.heroCountdownText}>
+                        {formatCountdown(nextExamDays, false)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.heroTitle} numberOfLines={2}>
+                    {nextExam.TENHOCPHAN}
+                  </Text>
+
+                  <View style={styles.heroMetaGrid}>
+                    <View style={styles.heroMetaPill}>
+                      <MaterialIcons name="event" size={14} color="#FFFFFF" />
+                      <Text style={styles.heroMetaText}>
+                        {nextExam.NGAYHOC} · {examService.formatExamTime(nextExam)}
+                      </Text>
+                    </View>
+                    {!!(nextExam.PHONGHOC_TEN || nextExam.PHONGHOC_MA) && (
+                      <View style={styles.heroMetaPill}>
+                        <MaterialIcons name="location-on" size={14} color="#FFFFFF" />
+                        <Text style={styles.heroMetaText} numberOfLines={1}>
+                          {nextExam.PHONGHOC_TEN || nextExam.PHONGHOC_MA}
+                        </Text>
+                      </View>
+                    )}
+                    {!!nextExam.SOBAODANH && (
+                      <View style={[styles.heroMetaPill, { backgroundColor: 'rgba(253, 224, 71, 0.25)' }]}>
+                        <MaterialIcons name="badge" size={14} color="#FEF08A" />
+                        <Text style={[styles.heroMetaText, { color: '#FEF08A', fontWeight: '800' }]}>
+                          SBD: {nextExam.SOBAODANH}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                </LinearGradient>
+              </TouchableOpacity>
+            )}
+
             {/* Lịch thi cá nhân */}
             {filteredPersonalExams.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>
-                  Lịch thi cá nhân ({filteredPersonalExams.length})
-                </Text>
-                <Text style={styles.sectionSubtitle}>
-                  Đã được xếp phòng thi
-                </Text>
-                {filteredPersonalExams.map((exam) => renderExamCard(exam, true))}
+                <View style={styles.sectionHeader}>
+                  <View style={styles.sectionTitleRow}>
+                    <View style={[styles.sectionDot, { backgroundColor: '#1E40AF' }]} />
+                    <View>
+                      <Text style={styles.sectionTitle}>Lịch thi cá nhân</Text>
+                      <Text style={styles.sectionSubtitle}>Đã xếp phòng thi & số báo danh</Text>
+                    </View>
+                  </View>
+                  <View style={styles.sectionCountBadge}>
+                    <Text style={styles.sectionCountText}>{filteredPersonalExams.length} môn</Text>
+                  </View>
+                </View>
+
+                <View style={{ gap: 12 }}>
+                  {filteredPersonalExams.map((exam, idx) => renderExamCard(exam, true, idx))}
+                </View>
               </View>
             )}
-            
+
             {/* Kế hoạch thi chung */}
             {filteredGeneralExams.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>
-                  Kế hoạch thi chung ({filteredGeneralExams.length})
-                </Text>
-                <Text style={styles.sectionSubtitle}>
-                  Chưa được xếp phòng thi
-                </Text>
-                {filteredGeneralExams.map((exam) => renderExamCard(exam, false))}
+                <View style={styles.sectionHeader}>
+                  <View style={styles.sectionTitleRow}>
+                    <View style={[styles.sectionDot, { backgroundColor: '#F59E0B' }]} />
+                    <View>
+                      <Text style={styles.sectionTitle}>Kế hoạch thi chung</Text>
+                      <Text style={styles.sectionSubtitle}>Dự kiến — chưa xếp phòng thi cụ thể</Text>
+                    </View>
+                  </View>
+                  <View style={styles.sectionCountBadge}>
+                    <Text style={styles.sectionCountText}>{filteredGeneralExams.length} môn</Text>
+                  </View>
+                </View>
+
+                <View style={{ gap: 12 }}>
+                  {filteredGeneralExams.map((exam, idx) => renderExamCard(exam, false, idx))}
+                </View>
               </View>
             )}
-            
+
             {filteredPersonalExams.length === 0 && filteredGeneralExams.length === 0 && (
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>
-                  {examFilter === 'all' 
-                    ? 'Không có lịch thi nào trong học kỳ này'
-                    : examFilter === 'upcoming'
-                    ? 'Không có lịch thi nào sắp diễn ra'
-                    : 'Không có lịch thi nào đã diễn ra'
-                  }
+              <View style={styles.emptyCard}>
+                <View style={styles.emptyIconCircle}>
+                  <MaterialIcons name="event-available" size={34} color="#2563EB" />
+                </View>
+                <Text style={styles.emptyTitle}>
+                  {examFilter === 'upcoming'
+                    ? 'Không có môn nào sắp thi'
+                    : examFilter === 'passed'
+                      ? 'Chưa có môn nào đã thi'
+                      : 'Không có lịch thi trong học kỳ này'}
                 </Text>
+                <Text style={styles.emptySubtitle}>
+                  {selectedSubject
+                    ? 'Thử bỏ lọc học phần hoặc chuyển sang học kỳ khác.'
+                    : 'Bạn có thể chọn học kỳ khác hoặc bật chế độ Lịch sử ở góc trên.'}
+                </Text>
+                {(examFilter !== 'all' || !!selectedSubject) && (
+                  <TouchableOpacity
+                    style={styles.emptyPrimaryBtn}
+                    onPress={() => {
+                      setExamFilter('all');
+                      setSelectedSubject('');
+                    }}
+                  >
+                    <Text style={styles.emptyPrimaryBtnText}>Xem tất cả</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )}
           </>
-        ) : (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>
-              Vui lòng chọn học kỳ để xem lịch thi
-            </Text>
-          </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+
+      {/* Bottom Sheet Chọn Học Kỳ */}
+      <Modal
+        visible={showSemesterModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowSemesterModal(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable style={styles.sheetBackdrop} onPress={() => setShowSemesterModal(false)} />
+          <View
+            style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Chọn học kỳ</Text>
+              <TouchableOpacity
+                style={styles.sheetCloseBtn}
+                onPress={() => setShowSemesterModal(false)}
+              >
+                <MaterialIcons name="close" size={20} color="#475569" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 380 }} showsVerticalScrollIndicator={false}>
+              {semesters.map((semester) => {
+                const isSelected = semester.ID === selectedSemester;
+                return (
+                  <TouchableOpacity
+                    key={semester.ID}
+                    style={[styles.optionRow, isSelected && styles.optionRowSelected]}
+                    onPress={() => {
+                      setSelectedSemester(semester.ID);
+                      setShowSemesterModal(false);
+                    }}
+                  >
+                    <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                      {examService.formatSemesterName(semester)}
+                    </Text>
+                    {isSelected && <MaterialIcons name="check-circle" size={20} color="#1E40AF" />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Bottom Sheet Chọn Học Phần (có tìm kiếm nhanh) */}
+      <Modal
+        visible={showSubjectModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowSubjectModal(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable style={styles.sheetBackdrop} onPress={() => setShowSubjectModal(false)} />
+          <View
+            style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 14, 22) }]}
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Lọc theo học phần</Text>
+              <TouchableOpacity
+                style={styles.sheetCloseBtn}
+                onPress={() => setShowSubjectModal(false)}
+              >
+                <MaterialIcons name="close" size={20} color="#475569" />
+              </TouchableOpacity>
+            </View>
+
+            {subjects.length > 5 && (
+              <View style={styles.searchBox}>
+                <MaterialIcons name="search" size={18} color="#94A3B8" />
+                <TextInput
+                  value={subjectSearch}
+                  onChangeText={setSubjectSearch}
+                  placeholder="Tìm tên hoặc mã học phần..."
+                  placeholderTextColor="#94A3B8"
+                  style={styles.searchInput}
+                />
+                {!!subjectSearch && (
+                  <TouchableOpacity onPress={() => setSubjectSearch('')}>
+                    <MaterialIcons name="close" size={18} color="#94A3B8" />
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
+            <ScrollView style={{ maxHeight: 380 }} showsVerticalScrollIndicator={false}>
+              <TouchableOpacity
+                style={[styles.optionRow, !selectedSubject && styles.optionRowSelected]}
+                onPress={() => {
+                  setSelectedSubject('');
+                  setShowSubjectModal(false);
+                }}
+              >
+                <Text style={[styles.optionText, !selectedSubject && styles.optionTextSelected]}>
+                  Tất cả học phần ({subjects.length})
+                </Text>
+                {!selectedSubject && <MaterialIcons name="check-circle" size={20} color="#1E40AF" />}
+              </TouchableOpacity>
+              {filteredSubjects.map((sub) => {
+                const isSel = sub.ID === selectedSubject;
+                return (
+                  <TouchableOpacity
+                    key={sub.ID}
+                    style={[styles.optionRow, isSel && styles.optionRowSelected]}
+                    onPress={() => {
+                      setSelectedSubject(sub.ID);
+                      setShowSubjectModal(false);
+                    }}
+                  >
+                    <Text style={[styles.optionText, isSel && styles.optionTextSelected]}>
+                      {sub.TEN}
+                    </Text>
+                    {isSel && <MaterialIcons name="check-circle" size={20} color="#1E40AF" />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {renderDetailSheet()}
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#F1F5F9',
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  headerGradient: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: 'white',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e0e0e0',
+    paddingBottom: 16,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
   },
-  backButton: {
-    padding: 8,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-  },
-  headerRight: {
-    width: 40, // To balance the back button
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f5f5f5',
-  },
-  loadingText: {
-    marginTop: 10,
-    fontSize: 16,
-    color: '#666',
-  },
-  pickerContainer: {
-    backgroundColor: 'white',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e0e0e0',
-  },
-  pickerLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 12,
-    color: '#333',
-  },
-  customPicker: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: '#f8f9fa',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e1e5e9',
-    minHeight: 50,
-  },
-  pickerText: {
-    fontSize: 16,
-    color: '#333',
-    flex: 1,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalContent: {
-    backgroundColor: 'white',
-    borderRadius: 16,
-    width: '100%',
-    maxHeight: '70%',
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 10,
-    },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f0f0f0',
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-  },
-  closeButton: {
-    padding: 4,
-  },
-  semesterList: {
-    maxHeight: 400,
-  },
-  semesterItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f5f5f5',
-  },
-  semesterItemSelected: {
-    backgroundColor: '#f0f8ff',
-  },
-  semesterItemText: {
-    fontSize: 16,
-    color: '#333',
-    flex: 1,
-  },
-  semesterItemTextSelected: {
-    color: '#007AFF',
-    fontWeight: '600',
-  },
-  filterContainer: {
-    backgroundColor: 'white',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e0e0e0',
-  },
-  filterLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 12,
-    color: '#333',
-  },
-  filterButtons: {
-    flexDirection: 'row',
     gap: 10,
   },
-  historyToggle: {
-    flexDirection: 'row',
+  headerIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
-    marginTop: 12,
+    justifyContent: 'center',
   },
-  historyToggleText: {
-    marginLeft: 6,
-    fontSize: 13,
-    color: '#4B5563',
-  },
-  filterButton: {
+  headerCenter: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 25,
-    backgroundColor: '#f8f9fa',
-    borderWidth: 2,
-    borderColor: '#e1e5e9',
     alignItems: 'center',
   },
-  filterButtonActive: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+  headerTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.2,
   },
-  filterButtonText: {
-    fontSize: 14,
-    color: '#666',
-    fontWeight: '600',
-  },
-  filterButtonTextActive: {
-    color: 'white',
-    fontWeight: '700',
-  },
-  scrollView: {
-    flex: 1,
-  },
-  section: {
-    marginTop: 20,
-    paddingHorizontal: 15,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 5,
-  },
-  sectionSubtitle: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 15,
-  },
-  examCard: {
-    backgroundColor: 'white',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 6,
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: '#f0f0f0',
-  },
-  upcomingExam: {
-    borderLeftWidth: 6,
-    borderLeftColor: '#FF9500',
-    backgroundColor: '#fffbf5',
-  },
-  passedExam: {
-    opacity: 0.8,
-    borderLeftWidth: 6,
-    borderLeftColor: '#8E8E93',
-    backgroundColor: '#f8f8f8',
-  },
-  examHeader: {
-    marginBottom: 16,
-  },
-  subjectName: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 6,
-    lineHeight: 24,
-  },
-  subjectCode: {
-    fontSize: 14,
-    color: '#007AFF',
-    fontWeight: '600',
-    backgroundColor: '#f0f8ff',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
-  },
-  examDetails: {
-    gap: 12,
-  },
-  examRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 2,
-  },
-  label: {
-    fontSize: 14,
-    color: '#666',
-    flex: 1,
+  headerSubtitle: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.85)',
+    marginTop: 2,
     fontWeight: '500',
   },
-  value: {
-    fontSize: 14,
-    color: '#333',
-    fontWeight: '600',
-    flex: 2,
-    textAlign: 'right',
-  },
-  roomText: {
-    color: '#007AFF',
-    fontWeight: 'bold',
-    backgroundColor: '#f0f8ff',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  seatNumber: {
-    color: '#FF3B30',
-    fontWeight: 'bold',
-    backgroundColor: '#fff5f5',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  upcomingBadge: {
-    position: 'absolute',
-    top: 16,
-    right: 16,
-    backgroundColor: '#FF9500',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    shadowColor: '#FF9500',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  upcomingText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  passedBadge: {
-    position: 'absolute',
-    top: 16,
-    right: 16,
-    backgroundColor: '#8E8E93',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  passedText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  historyPillBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 50,
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
   },
-  emptyText: {
+  historyPillBtnActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  historyPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  historyPillTextActive: {
+    color: '#1E40AF',
+  },
+
+  // Selectors inside Header
+  selectorsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 14,
+  },
+  selectorPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.24)',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  selectorPillHighlighted: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  selectorPillText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  selectorPillTextHighlighted: {
+    color: '#1E40AF',
+  },
+
+  // Filter Bar
+  filterBar: {
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  filterBarContent: {
+    paddingHorizontal: 16,
+    gap: 8,
+    alignItems: 'center',
+  },
+  filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingLeft: 13,
+    paddingRight: 9,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  filterChipActive: {
+    backgroundColor: '#1E40AF',
+    borderColor: '#1E40AF',
+  },
+  filterChipUrgentActive: {
+    backgroundColor: '#DC2626',
+    borderColor: '#DC2626',
+  },
+  filterChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  filterChipTextActive: {
+    color: '#FFFFFF',
+  },
+  filterCountBadge: {
+    minWidth: 22,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterCountBadgeActive: {
+    backgroundColor: 'rgba(255,255,255,0.22)',
+  },
+  filterCountText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  filterCountTextActive: {
+    color: '#FFFFFF',
+  },
+  clearFilterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DBEAFE',
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  clearFilterChipText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1E40AF',
+  },
+
+  // Scroll
+  scrollView: { flex: 1 },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+  },
+  historyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#DBEAFE',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 12,
+  },
+  historyBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1E40AF',
+  },
+
+  // Hero Next Exam Card
+  heroCard: {
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 18,
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  heroLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  heroLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FDE68A',
+    letterSpacing: 0.6,
+  },
+  heroCountdownPill: {
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  heroCountdownText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  heroTitle: {
+    fontSize: 17.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    lineHeight: 23,
+  },
+  heroMetaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  heroMetaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    maxWidth: '100%',
+  },
+  heroMetaText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    flexShrink: 1,
+  },
+
+  // Sections
+  section: {
+    marginBottom: 20,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sectionDot: {
+    width: 4,
+    height: 28,
+    borderRadius: 2,
+  },
+  sectionTitle: {
     fontSize: 16,
-    color: '#666',
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  sectionSubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  sectionCountBadge: {
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  sectionCountText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+  },
+
+  // Exam Ticket Card
+  ticketCard: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderLeftWidth: 4.5,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  ticketCardUrgent: {
+    backgroundColor: '#FFFDFD',
+    borderColor: '#FECACA',
+  },
+  ticketCardPassed: {
+    opacity: 0.78,
+    backgroundColor: '#F8FAFC',
+  },
+  ticketDateCol: {
+    width: 68,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ticketWeekday: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  ticketDayNum: {
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 26,
+    marginTop: 1,
+  },
+  ticketMonth: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  countdownMiniPill: {
+    marginTop: 7,
+    paddingHorizontal: 6,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+    maxWidth: 66,
+  },
+  countdownMiniUpcoming: { backgroundColor: '#EFF6FF' },
+  countdownMiniUrgent: { backgroundColor: '#FEF2F2' },
+  countdownMiniPassed: { backgroundColor: '#E2E8F0' },
+  countdownMiniText: { fontSize: 10, fontWeight: '700' },
+  countdownMiniTextUpcoming: { color: '#1D4ED8' },
+  countdownMiniTextUrgent: { color: '#DC2626' },
+  countdownMiniTextPassed: { color: '#475569' },
+  ticketDivider: {
+    width: 1,
+    backgroundColor: '#F1F5F9',
+    marginHorizontal: 11,
+  },
+  ticketBody: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+    gap: 5,
+  },
+  ticketTitle: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#0F172A',
+    lineHeight: 21,
+  },
+  ticketTitlePassed: {
+    color: '#475569',
+  },
+  ticketCode: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  highlightChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginVertical: 2,
+  },
+  roomChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    maxWidth: '100%',
+  },
+  roomChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1E40AF',
+    flexShrink: 1,
+  },
+  sbdChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  sbdChipText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  metaText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#475569',
+    lineHeight: 18,
+  },
+  statusWarningPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    marginTop: 2,
+  },
+  statusWarningText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+
+  // Skeleton
+  skeletonWrap: { gap: 12, marginTop: 4 },
+  skeletonCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  skeletonDate: {
+    width: 60,
+    height: 68,
+    borderRadius: 12,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonLineLg: {
+    width: '80%',
+    height: 16,
+    borderRadius: 7,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonLineMd: {
+    width: '62%',
+    height: 13,
+    borderRadius: 6,
+    backgroundColor: '#F1F5F9',
+  },
+  skeletonLineSm: {
+    width: '44%',
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#F1F5F9',
+  },
+
+  // Empty & Error
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    paddingVertical: 34,
+    paddingHorizontal: 22,
+    alignItems: 'center',
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  emptyIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
     textAlign: 'center',
+  },
+  emptySubtitle: {
+    fontSize: 13.5,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 19,
+  },
+  emptyPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#1E40AF',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 12,
+    marginTop: 16,
+  },
+  emptyPrimaryBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  // Bottom Sheets (Detail + Pickers)
+  sheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  sheetBackdrop: {
+    flex: 1,
+    width: '100%',
+  },
+  sheetContainer: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    maxHeight: '85%',
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  sheetBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 6,
+  },
+  sheetTypePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  sheetTypeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  sheetTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+    lineHeight: 24,
+  },
+  sheetSubCode: {
+    fontSize: 12.5,
+    color: '#64748B',
+    marginTop: 3,
+    fontWeight: '500',
+  },
+  sheetCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickPassRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  quickPassBox: {
+    flex: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickPassLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  quickPassValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  detailCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 11,
+  },
+  detailRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  detailIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  detailLabel: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  detailValue: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#0F172A',
+    marginTop: 2,
+    lineHeight: 19,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: '#0F172A',
+    padding: 0,
+  },
+  optionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 13,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginBottom: 4,
+  },
+  optionRowSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  optionText: {
+    flex: 1,
+    fontSize: 14.5,
+    color: '#1E293B',
+    fontWeight: '500',
+    paddingRight: 10,
+  },
+  optionTextSelected: {
+    color: '#1E40AF',
+    fontWeight: '700',
   },
 });
 

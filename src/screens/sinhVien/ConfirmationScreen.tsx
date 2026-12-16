@@ -7,13 +7,14 @@ import {
   TextInput,
   Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import StudentHeader from '../../components/StudentHeader';
 import { useNavigation } from '@react-navigation/native';
 import { Text } from 'react-native';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const ConfirmationScreen = () => {
+  useTheme();
   const navigation = useNavigation();
   const [requestType, setRequestType] = useState('');
   const [content, setContent] = useState('');
@@ -43,16 +44,8 @@ const ConfirmationScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Xin xác nhận</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader title="Xin xác nhận" />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         {/* Info Card */}
@@ -142,14 +135,14 @@ const ConfirmationScreen = () => {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
   gradient: {
     paddingBottom: 20,
@@ -292,6 +285,6 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     flex: 1,
   },
-});
+}));
 
 export default ConfirmationScreen;

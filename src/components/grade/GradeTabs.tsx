@@ -1,62 +1,86 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
+import { useAdaptiveStyles } from '../../contexts/ThemeContext';
 
 type TabKey = 'bangdiem' | 'hocphanno' | 'khoi' | 'dangky' | 'quyetdinh' | 'vanbang' | 'canhbao' | 'renluyen';
 
 interface GradeTabsProps {
   activeTab: TabKey;
   onTabChange: (tab: TabKey) => void;
+  badges?: Partial<Record<TabKey, number>>;
 }
 
-const GradeTabs: React.FC<GradeTabsProps> = ({ activeTab, onTabChange }) => {
-  const tabs = [
-    { key: 'bangdiem' as TabKey, icon: 'description', label: 'Bảng điểm', color: '#3B82F6' },
-    { key: 'hocphanno' as TabKey, icon: 'warning', label: 'Học phần nợ', color: '#F97316' },
-    { key: 'khoi' as TabKey, icon: 'category', label: 'Khối kiến thức', color: '#8B5CF6' },
-    { key: 'dangky' as TabKey, icon: 'assignment', label: 'Kết quả ĐK', color: '#10B981' },
-    { key: 'quyetdinh' as TabKey, icon: 'gavel', label: 'Quyết định', color: '#F59E0B' },
-    { key: 'vanbang' as TabKey, icon: 'school', label: 'VB - Chứng chỉ', color: '#EC4899' },
-    { key: 'canhbao' as TabKey, icon: 'report-problem', label: 'Cảnh báo HV', color: '#EF4444' },
-    { key: 'renluyen' as TabKey, icon: 'emoji-events', label: 'Điểm rèn luyện', color: '#14B8A6' },
-  ];
+const TABS: {
+  key: TabKey;
+  icon: React.ComponentProps<typeof MaterialIcons>['name'];
+  label: string;
+  danger?: boolean;
+}[] = [
+  { key: 'bangdiem', icon: 'fact-check', label: 'Bảng điểm' },
+  { key: 'hocphanno', icon: 'error-outline', label: 'Học phần nợ', danger: true },
+  { key: 'khoi', icon: 'category', label: 'Khối kiến thức' },
+  { key: 'dangky', icon: 'assignment', label: 'Kết quả ĐK' },
+  { key: 'renluyen', icon: 'emoji-events', label: 'Rèn luyện' },
+  { key: 'quyetdinh', icon: 'gavel', label: 'Quyết định' },
+  { key: 'vanbang', icon: 'workspace-premium', label: 'VB - Chứng chỉ' },
+  { key: 'canhbao', icon: 'report-problem', label: 'Cảnh báo HV' },
+];
 
+const GradeTabs: React.FC<GradeTabsProps> = ({ activeTab, onTabChange, badges }) => {
+  const styles = useAdaptiveStyles(baseStyles);
   return (
-    <ScrollView 
-      horizontal 
+    <ScrollView
+      horizontal
       showsHorizontalScrollIndicator={false}
-      style={styles.tabScrollContainer}
-      contentContainerStyle={styles.tabContainer}
+      style={styles.scroll}
+      contentContainerStyle={styles.container}
     >
-      {tabs.map((tab) => {
+      {TABS.map((tab) => {
         const isActive = activeTab === tab.key;
+        const count = badges?.[tab.key];
+        const isDangerBadge = tab.danger && count && count > 0;
+
         return (
           <TouchableOpacity
             key={tab.key}
-            style={[
-              styles.tab,
-              isActive && styles.activeTab,
-              { borderBottomColor: isActive ? tab.color : 'transparent' }
-            ]}
+            style={[styles.pill, isActive && styles.pillActive]}
             onPress={() => onTabChange(tab.key)}
+            activeOpacity={0.75}
           >
-            <View style={[
-              styles.tabIconContainer,
-              isActive && { backgroundColor: `${tab.color}15` }
-            ]}>
-              <MaterialIcons 
-                name={tab.icon as any}
-                size={22} 
-                color={isActive ? tab.color : '#9CA3AF'} 
-              />
-            </View>
-            <Text style={[
-              styles.tabText,
-              isActive && styles.activeTabText,
-              isActive && { color: tab.color }
-            ]}>
+            <MaterialIcons
+              name={tab.icon}
+              size={16}
+              color={isActive ? '#FFFFFF' : isDangerBadge ? '#DC2626' : '#64748B'}
+            />
+            <Text style={[styles.label, isActive && styles.labelActive]}>
               {tab.label}
             </Text>
+            {count !== undefined && count > 0 && (
+              <View
+                style={[
+                  styles.badge,
+                  isActive
+                    ? styles.badgeOnActive
+                    : isDangerBadge
+                      ? styles.badgeDanger
+                      : styles.badgeDefault,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.badgeText,
+                    isActive
+                      ? styles.badgeTextOnActive
+                      : isDangerBadge
+                        ? styles.badgeTextDanger
+                        : styles.badgeTextDefault,
+                  ]}
+                >
+                  {count}
+                </Text>
+              </View>
+            )}
           </TouchableOpacity>
         );
       })}
@@ -64,53 +88,74 @@ const GradeTabs: React.FC<GradeTabsProps> = ({ activeTab, onTabChange }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  tabScrollContainer: {
-    backgroundColor: '#F9FAFB',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
+const baseStyles = StyleSheet.create({
+  scroll: {
+    flexGrow: 0,
   },
-  tabContainer: {
+  container: {
     flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
     gap: 8,
   },
-  tab: {
-    flexDirection: 'column',
+  pill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    minWidth: 100,
-    borderBottomWidth: 3,
-    borderBottomColor: 'transparent',
-  },
-  activeTab: {
+    gap: 6,
     backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  pillActive: {
+    backgroundColor: '#1E3A8A',
+    borderColor: '#1E3A8A',
+    shadowColor: '#1E3A8A',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.22,
     shadowRadius: 4,
     elevation: 3,
   },
-  tabIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  label: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  labelActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  badge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
   },
-  tabText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#9CA3AF',
-    textAlign: 'center',
+  badgeDefault: {
+    backgroundColor: '#F1F5F9',
   },
-  activeTabText: {
+  badgeOnActive: {
+    backgroundColor: 'rgba(255,255,255,0.22)',
+  },
+  badgeDanger: {
+    backgroundColor: '#FEE2E2',
+  },
+  badgeText: {
+    fontSize: 11,
     fontWeight: '700',
+  },
+  badgeTextDefault: {
+    color: '#475569',
+  },
+  badgeTextOnActive: {
+    color: '#FFFFFF',
+  },
+  badgeTextDanger: {
+    color: '#DC2626',
   },
 });
 

@@ -108,8 +108,9 @@ class CurriculumService {
               .join('')
           );
           const payload = JSON.parse(payloadJson);
-          if (payload.sub) {
-            const userId = payload.sub.split(';')[0];
+          const uid = payload.unique_name || payload.sub || payload.userId;
+          if (uid) {
+            const userId = String(uid).split(';')[0];
             return userId;
           }
         }

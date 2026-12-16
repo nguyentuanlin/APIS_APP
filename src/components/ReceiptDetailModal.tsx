@@ -5,11 +5,13 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   Dimensions,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ReceiptItem, financeService } from '../services/sinhVien/financeService';
+import { useAdaptiveStyles } from '../contexts/ThemeContext';
 
 interface ReceiptDetailModalProps {
   visible: boolean;
@@ -28,6 +30,7 @@ const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   items,
   totalAmount,
 }) => {
+  const styles = useAdaptiveStyles(baseStyles);
   const renderTableHeader = () => (
     <View style={styles.tableHeader}>
       <Text style={[styles.headerCell, styles.sttColumn]}>Stt</Text>
@@ -77,6 +80,7 @@ const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
       onRequestClose={onClose}
     >
       <View style={styles.modalOverlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.modalContainer}>
           {/* Header */}
           <View style={styles.modalHeader}>
@@ -125,7 +129,7 @@ const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',

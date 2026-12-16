@@ -242,20 +242,30 @@ class NewsService {
     isActive?: number; // 1: Hiệu lực, -1: Tất cả
     pageIndex?: number;
     pageSize?: number;
+    forceRefresh?: boolean;
   }): Promise<NewsItem[]> {
     try {
-      // console.log('[NewsService] 🌐 getNewsList called with params:', params);
-      
-      // Kiểm tra cache nếu không có filter
-      if (!params || Object.keys(params).length === 0) {
+      const hasFilters = !!(
+        params &&
+        (params.keyword ||
+          params.fromDate ||
+          params.toDate ||
+          params.categoryId ||
+          params.departmentId ||
+          params.isImportant !== undefined ||
+          params.isActive !== undefined ||
+          params.pageIndex !== undefined ||
+          params.pageSize !== undefined)
+      );
+
+      // Kiểm tra cache nếu không có filter và không ép tải lại
+      if (!hasFilters && !params?.forceRefresh) {
         if (this.newsCache && this.isCacheValid(this.newsCache)) {
-          // console.log('[NewsService] ✅ Using memory cache for news list');
           return this.newsCache.data;
         }
 
         const storageCache = await this.getCacheFromStorage<NewsItem[]>(CACHE_KEYS.NEWS_LIST);
         if (storageCache) {
-          // console.log('[NewsService] ✅ Using storage cache for news list');
           this.newsCache = storageCache;
           return storageCache.data;
         }
@@ -317,7 +327,7 @@ class NewsService {
       // console.log('[NewsService] ✅ News data parsed:', newsData.length, 'items');
       
       // Lưu vào cache nếu không có filter
-      if (!params || Object.keys(params).length === 0) {
+      if (!hasFilters) {
         this.newsCache = {
           data: newsData,
           timestamp: Date.now(),
@@ -335,18 +345,18 @@ class NewsService {
   /**
    * Lấy danh sách đơn vị cung cấp nguồn (categories/departments)
    */
-  async getNewsCategories(): Promise<NewsCategory[]> {
+  async getNewsCategories(forceRefresh = false): Promise<NewsCategory[]> {
     try {
-      if (this.categoriesCache && this.isCacheValid(this.categoriesCache)) {
-        // console.log('[NewsService] ✅ Using memory cache for categories');
-        return this.categoriesCache.data;
-      }
+      if (!forceRefresh) {
+        if (this.categoriesCache && this.isCacheValid(this.categoriesCache)) {
+          return this.categoriesCache.data;
+        }
 
-      const storageCache = await this.getCacheFromStorage<NewsCategory[]>(CACHE_KEYS.NEWS_CATEGORIES);
-      if (storageCache) {
-        // console.log('[NewsService] ✅ Using storage cache for categories');
-        this.categoriesCache = storageCache;
-        return storageCache.data;
+        const storageCache = await this.getCacheFromStorage<NewsCategory[]>(CACHE_KEYS.NEWS_CATEGORIES);
+        if (storageCache) {
+          this.categoriesCache = storageCache;
+          return storageCache.data;
+        }
       }
 
       // console.log('[NewsService] 🌐 Fetching categories from API');
@@ -665,6 +675,145 @@ class NewsService {
   }
 
   /**
+   * Gửi bình luận cho tin tức (pkg_tintuc.Them_TinTuc_BangTin_BinhLuan)
+   */
+  async postNewsComment(newsId: string, content: string): Promise<{ success: boolean; message?: string }> {
+    try {
+      const trimmed = content.trim();
+      if (!trimmed) return { success: false, message: 'Vui lòng nhập nội dung bình luận' };
+
+      const token = await this.getAuthToken();
+      const userId = await this.getUserId();
+      const ids = await getPortalIds();
+      const key = 'FSkkLB4VKC8VNCIeAyAvJhUoLx4DKC8pDTQgLwPP';
+
+      const requestBody = {
+        func: 'pkg_tintuc.Them_TinTuc_BangTin_BinhLuan',
+        iM: 'AzzSystem',
+        strChucNang_Id: ids.chucNangTinTucId,
+        strNguoiThucHien_Id: userId,
+        strTinTuc_BangTin_Id: newsId,
+        strNguoiDung_Id: '',
+        strNoiDung: trimmed,
+      };
+
+      const response = await fetch(`${BASE_URL}/TS_TinTuc_MH/${key}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ A: AE(JSON.stringify(requestBody), key) }),
+      });
+
+      if (!response.ok) {
+        return { success: false, message: `Lỗi kết nối (${response.status})` };
+      }
+
+      const temp = await response.json();
+      return {
+        success: !!temp.Success,
+        message: temp.Message || undefined,
+      };
+    } catch (error: any) {
+      console.warn('[NewsService] ⚠️ Error posting comment:', error);
+      return { success: false, message: error?.message || 'Không gửi được bình luận' };
+    }
+  }
+
+  /**
+   * Lưu đánh dấu tin tức (pkg_tintuc.Them_TinTuc_BangTin_LuuTru)
+   */
+  async saveNewsBookmark(newsId: string): Promise<{ success: boolean; message?: string }> {
+    try {
+      const token = await this.getAuthToken();
+      const userId = await this.getUserId();
+      const ids = await getPortalIds();
+      const key = 'FSkkLB4VKC8VNCIeAyAvJhUoLx4NNDQVMzQP';
+
+      const requestBody = {
+        func: 'pkg_tintuc.Them_TinTuc_BangTin_LuuTru',
+        iM: 'AzzSystem',
+        strChucNang_Id: ids.chucNangTinTucId,
+        strNguoiThucHien_Id: userId,
+        strTinTuc_BangTin_Id: newsId,
+        strNguoiDung_Id: userId,
+      };
+
+      const response = await fetch(`${BASE_URL}/TS_TinTuc_MH/${key}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ A: AE(JSON.stringify(requestBody), key) }),
+      });
+
+      if (!response.ok) {
+        return { success: false, message: `Lỗi kết nối (${response.status})` };
+      }
+
+      const temp = await response.json();
+      return {
+        success: !!temp.Success,
+        message: temp.Message || undefined,
+      };
+    } catch (error: any) {
+      console.warn('[NewsService] ⚠️ Error saving bookmark:', error);
+      return { success: false, message: error?.message || 'Không lưu được đánh dấu' };
+    }
+  }
+
+  /**
+   * Lấy danh sách tin đã đánh dấu (pkg_tintuc.LayDSTinTuc_BangTin_LuuTru)
+   */
+  async getBookmarkedNews(): Promise<NewsItem[]> {
+    try {
+      const token = await this.getAuthToken();
+      const userId = await this.getUserId();
+      const ids = await getPortalIds();
+      const key = 'DSA4BRIVKC8VNCIeAyAvJhUoLx4NNDQVMzQP';
+
+      const requestBody = {
+        func: 'pkg_tintuc.LayDSTinTuc_BangTin_LuuTru',
+        iM: 'AzzSystem',
+        strChucNang_Id: ids.chucNangTinTucId,
+        strNguoiThucHien_Id: userId,
+        strTuKhoa: '',
+        strTinTuc_BangTin_Id: '',
+        strNguoiDung_Id: userId,
+        pageIndex: 1,
+        pageSize: 200,
+      };
+
+      const response = await fetch(`${BASE_URL}/TS_TinTuc_MH/${key}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ A: AE(JSON.stringify(requestBody), key) }),
+      });
+
+      if (!response.ok) return [];
+      const temp = await response.json();
+      if (!temp.Success) return [];
+
+      const raw = decodeList<any>(temp.Data, requestBody.iM, 'Không thể giải mã tin đã lưu');
+      return raw
+        .map((item) => ({
+          ...item,
+          ID: String(item.TINTUC_BANGTIN_ID || item.ID || ''),
+          NGAYTAO_DD_MM_YYYY: item.NGAYTAO_DD_MM_YYYY || item.NGAYBATDAU || '',
+        }))
+        .filter((item) => !!item.ID);
+    } catch (error) {
+      console.warn('[NewsService] ⚠️ Error fetching bookmarked news:', error);
+      return [];
+    }
+  }
+
+  /**
    * Decode HTML entities
    */
   decodeHtmlEntities(text: string): string {
@@ -758,23 +907,49 @@ class NewsService {
   }
 
   /**
-   * Strip HTML tags và decode entities
+   * Strip HTML tags và decode entities gọn gàng theo đoạn văn / gạch đầu dòng
    */
   stripHtmlAndDecode(html: string | null | undefined): string {
     if (!html) return '';
-    // Remove HTML tags
-    let text = html.replace(/<[^>]*>/g, '\n');
-    
-    // Decode HTML entities
+    let text = html
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|h[1-6]|tr)>/gi, '\n\n')
+      .replace(/<li[^>]*>/gi, '\n• ')
+      .replace(/<\/li>/gi, '')
+      .replace(/<[^>]*>/g, '');
+
     text = this.decodeHtmlEntities(text);
-    
-    // Clean up multiple newlines
-    text = text.replace(/\n\s*\n\s*\n/g, '\n\n');
-    
-    // Trim
-    text = text.trim();
-    
+
+    // Chuẩn hóa khoảng trắng và dòng trống
+    text = text
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n[ \t]+/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
     return text;
+  }
+
+  /**
+   * Trích xuất các liên kết (URL) nhúng trong nội dung HTML của bản tin
+   */
+  extractLinks(html: string | null | undefined): { label: string; url: string }[] {
+    if (!html) return [];
+    const results: { label: string; url: string }[] = [];
+    const seen = new Set<string>();
+    const anchorRe = /<a\s+[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = anchorRe.exec(html)) !== null) {
+      const url = m[1].trim();
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      const label = this.stripHtmlAndDecode(m[2]) || url;
+      results.push({ label, url });
+    }
+    return results;
   }
 
   /**

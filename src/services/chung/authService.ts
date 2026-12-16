@@ -1,5 +1,6 @@
 import apiClient, { API_BASE_URL } from './api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { secureStorage } from './secureStorage';
 
 
 const md5Js = (input: string): string => {
@@ -338,54 +339,36 @@ export const authService = {
    */
   logout: async (): Promise<void> => {
     try {
-      
+      // Xóa toàn bộ token mã hóa trong Keychain / Keystore
+      await secureStorage.clearAllTokens();
+
       // Lấy TẤT CẢ các keys trong AsyncStorage
       const allKeys = await AsyncStorage.getAllKeys();
-      
-      // Lọc ra các keys cần XÓA (bao gồm cả cache của schedule, finance, SSO, etc.)
-      const keysToRemove = allKeys.filter(key => {
-        // Giữ lại ONLY những keys không liên quan đến user data
-        // Xóa TẤT CẢ các keys khác
-        const keepKeys = [
-          // Có thể thêm các keys cần giữ lại ở đây nếu cần
-          // Ví dụ: app settings, theme preferences, etc.
-          // KHÔNG giữ 'remembered_account' - để user phải nhập lại
-        ];
-        
-        // Nếu key KHÔNG nằm trong danh sách giữ lại -> XÓA
-        return !keepKeys.includes(key);
-      });
-      
-    
-      
-      // Xóa TẤT CẢ các keys đã lọc
+
+      // Chỉ giữ lại cấu hình giao diện và tài khoản ghi nhớ (nếu người dùng đã chọn)
+      const keepKeys = ['app_theme_mode_v1', 'remembered_account'];
+      const keysToRemove = allKeys.filter((key) => !keepKeys.includes(key));
+
       if (keysToRemove.length > 0) {
         await AsyncStorage.multiRemove(keysToRemove);
       }
-      
     } catch (error) {
       console.error('[AuthService] ❌ Lỗi khi xóa dữ liệu local:', error);
       // Vẫn cố gắng xóa các keys quan trọng nhất
       try {
+        await secureStorage.clearAllTokens();
         const criticalKeys = [
-          // Auth keys
           'access_token',
           'userData',
           SESSION_EXPIRES_AT_KEY,
-          'remembered_account',
-          
-          // Schedule cache keys
           'cached_student_info',
-          
-          // Microsoft SSO keys
+          'grade_data_cache_v2',
           'ms_oauth_state',
           'ms_access_token',
           'ms_id_token',
           'ms_refresh_token',
           'ms_expires_at',
           'ms_user_info',
-          
-          // Google SSO keys
           'google_oauth_state',
           'google_access_token',
           'google_id_token',
@@ -393,13 +376,11 @@ export const authService = {
           'google_expires_at',
           'google_user_info',
         ];
-        
-        // Xóa các cache keys của schedule (có prefix)
+
         const allKeys = await AsyncStorage.getAllKeys();
-        const scheduleKeys = allKeys.filter(key => key.startsWith('cached_schedule_'));
-        
+        const scheduleKeys = allKeys.filter((key) => key.startsWith('cached_schedule_'));
+
         await AsyncStorage.multiRemove([...criticalKeys, ...scheduleKeys]);
-        console.log('[AuthService] ⚠️ Đã xóa các keys quan trọng nhất');
       } catch (cleanupError) {
         console.error('[AuthService] ❌ Không thể xóa local data:', cleanupError);
       }

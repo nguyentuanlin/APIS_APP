@@ -4,12 +4,14 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Text } from 'react-native';
 import attendanceService, { WeeklySchedule } from '../services/sinhVien/attendanceService';
+import { useTheme, createAdaptiveStyleSheet } from '../contexts/ThemeContext';
 
 interface CourseDetailModalProps {
   visible: boolean;
@@ -24,6 +26,7 @@ const CourseDetailModal: React.FC<CourseDetailModalProps> = ({
   lopHocPhanId,
   lopHocPhanTen,
 }) => {
+  useTheme();
   const [loading, setLoading] = useState(false);
   const [scheduleList, setScheduleList] = useState<WeeklySchedule[]>([]);
 
@@ -53,6 +56,7 @@ const CourseDetailModal: React.FC<CourseDetailModalProps> = ({
       onRequestClose={onClose}
     >
       <View style={styles.modalOverlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.modalContent}>
           {/* Header */}
           <View style={styles.modalHeader}>
@@ -131,7 +135,7 @@ const CourseDetailModal: React.FC<CourseDetailModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
@@ -274,6 +278,6 @@ const styles = StyleSheet.create({
     color: '#6B7280',
     fontWeight: '500',
   },
-});
+}));
 
 export default CourseDetailModal;

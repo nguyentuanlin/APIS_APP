@@ -17,7 +17,7 @@
       "env": {
         "EXPO_USE_HERMES": "false",
         "EXPO_NEW_ARCH_ENABLED": "0",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "959977802935-s6s9t1bqegtnj0qomb94620pqs3fl4sh.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "298839391112-pklal724ic2ta7n40cpkva0ih7dkppbr.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_REDIRECT_URI": "https://qldt.eaut.edu.vn/congthongtin/login.aspx"
       }
     },
@@ -29,7 +29,7 @@
       },
       "env": {
         "EXPO_NEW_ARCH_ENABLED": "0",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "959977802935-s6s9t1bqegtnj0qomb94620pqs3fl4sh.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "298839391112-pklal724ic2ta7n40cpkva0ih7dkppbr.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_REDIRECT_URI": "https://qldt.eaut.edu.vn/congthongtin/login.aspx",
         "EXPO_PUBLIC_API_HOST": "https://qldt.eaut.edu.vn"
       }
@@ -41,7 +41,7 @@
       },
       "env": {
         "EXPO_NEW_ARCH_ENABLED": "0",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "959977802935-s6s9t1bqegtnj0qomb94620pqs3fl4sh.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "298839391112-pklal724ic2ta7n40cpkva0ih7dkppbr.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_REDIRECT_URI": "https://qldt.eaut.edu.vn/congthongtin/login.aspx"
       }
     },
@@ -51,7 +51,7 @@
       },
       "env": {
         "EXPO_NEW_ARCH_ENABLED": "0",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "959977802935-s6s9t1bqegtnj0qomb94620pqs3fl4sh.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "298839391112-pklal724ic2ta7n40cpkva0ih7dkppbr.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_REDIRECT_URI": "https://qldt.eaut.edu.vn/congthongtin/login.aspx",
         "EXPO_PUBLIC_API_HOST": "https://qldt.eaut.edu.vn"
       }

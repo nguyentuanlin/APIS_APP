@@ -5,20 +5,20 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Modal,
   FlatList,
   Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import examRetakeService, {
   ChuongTrinhThiLai,
   KeHoachThiLai,
   HocPhanThiLai,
 } from '../../services/sinhVien/examRetakeService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const COLS = {
   stt: 50,
@@ -40,8 +40,7 @@ const formatVnd = (n?: number) =>
   n == null || isNaN(Number(n)) ? '0' : Number(n).toLocaleString('vi-VN');
 
 const ExamRetakeScreen = () => {
-  const navigation = useNavigation();
-
+  useTheme();
   const [chuongTrinhList, setChuongTrinhList] = useState<ChuongTrinhThiLai[]>([]);
   const [selectedCT, setSelectedCT] = useState<ChuongTrinhThiLai | null>(null);
   const [keHoachList, setKeHoachList] = useState<KeHoachThiLai[]>([]);
@@ -265,16 +264,12 @@ const ExamRetakeScreen = () => {
   );
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký thi lại</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Đăng ký thi lại"
+        rightIcon="refresh"
+        onRightPress={loadHocPhan}
+      />
 
       <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 32 }}>
         {/* Filters */}
@@ -367,11 +362,8 @@ const ExamRetakeScreen = () => {
         animationType="fade"
         onRequestClose={() => setDropdown(null)}
       >
-        <TouchableOpacity
-          style={styles.modalBackdrop}
-          activeOpacity={1}
-          onPress={() => setDropdown(null)}
-        >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setDropdown(null)} />
           <View style={styles.modalSheet}>
             <Text style={styles.modalTitle}>
               {dropdown === 'chuongTrinh' ? 'Chọn chương trình' : 'Chọn kế hoạch'}
@@ -392,14 +384,14 @@ const ExamRetakeScreen = () => {
               }
             />
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   gradient: {},
   header: {
     flexDirection: 'row',
@@ -483,6 +475,6 @@ const styles = StyleSheet.create({
   modalItem: { paddingVertical: 12, paddingHorizontal: 4 },
   modalItemText: { fontSize: 14, color: '#111827' },
   modalSeparator: { height: 1, backgroundColor: '#E5E7EB' },
-});
+}));
 
 export default ExamRetakeScreen;

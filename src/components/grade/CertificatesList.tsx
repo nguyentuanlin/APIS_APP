@@ -8,8 +8,10 @@ import {
 import { Text } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { gradeService, VanBangChungChi } from '../../services/sinhVien/gradeService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const CertificatesList = () => {
+  useTheme();
   const [loading, setLoading] = useState(true);
   const [certificates, setCertificates] = useState<VanBangChungChi[]>([]);
 
@@ -120,7 +122,7 @@ const CertificatesList = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
   },
@@ -251,6 +253,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#6B7280',
   },
-});
+}));
 
 export default CertificatesList;

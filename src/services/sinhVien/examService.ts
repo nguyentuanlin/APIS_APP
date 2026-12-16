@@ -290,24 +290,39 @@ class ExamService {
   }
 
   /**
-   * Kiểm tra xem thi đã qua chưa
+   * Kiểm tra xem ca thi đã qua chưa (tính theo giờ kết thúc ca thi trong ngày, không đánh dấu nhầm lịch hôm nay là đã thi)
    */
   isExamPassed(exam: ExamScheduleItem): boolean {
     const examDate = this.parseExamDate(exam.NGAYHOC);
-    const now = new Date();
-    return examDate < now;
+    if (isNaN(examDate.getTime())) return false;
+    const endHour = exam.GIOKETTHUC ?? 23;
+    const endMinute = exam.PHUTKETTHUC ?? 59;
+    examDate.setHours(endHour, endMinute, 59, 999);
+    return examDate < new Date();
   }
 
   /**
-   * Kiểm tra xem thi sắp diễn ra (trong 7 ngày tới)
+   * Kiểm tra xem thi sắp diễn ra (từ hôm nay đến 7 ngày tới)
    */
   isExamUpcoming(exam: ExamScheduleItem): boolean {
+    if (this.isExamPassed(exam)) return false;
     const examDate = this.parseExamDate(exam.NGAYHOC);
+    if (isNaN(examDate.getTime())) return false;
     const now = new Date();
-    const sevenDaysLater = new Date();
-    sevenDaysLater.setDate(now.getDate() + 7);
-    
-    return examDate >= now && examDate <= sevenDaysLater;
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const sevenDaysLater = new Date(todayStart);
+    sevenDaysLater.setDate(todayStart.getDate() + 7);
+    sevenDaysLater.setHours(23, 59, 59, 999);
+    return examDate >= todayStart && examDate <= sevenDaysLater;
+  }
+
+  /** Số ngày còn lại tới ngày thi (0 = hôm nay, < 0 = đã qua) */
+  daysUntilExam(dateString: string): number | null {
+    const examDate = this.parseExamDate(dateString);
+    if (isNaN(examDate.getTime())) return null;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((examDate.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
   }
 
   /**
@@ -315,15 +330,15 @@ class ExamService {
    */
   private parseExamDate(dateString: string): Date {
     // Input: "09/04/2026"
-    const [day, month, year] = dateString.split('/').map(Number);
+    const [day, month, year] = String(dateString || '').split('/').map(Number);
     return new Date(year, month - 1, day);
   }
 
   /**
-   * Sắp xếp lịch thi theo ngày
+   * Sắp xếp lịch thi theo ngày (không mutate mảng gốc)
    */
   sortExamsByDate(exams: ExamScheduleItem[]): ExamScheduleItem[] {
-    return exams.sort((a, b) => {
+    return [...exams].sort((a, b) => {
       const dateA = this.parseExamDate(a.NGAYHOC);
       const dateB = this.parseExamDate(b.NGAYHOC);
       

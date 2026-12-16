@@ -8,18 +8,17 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import studyOrientationService, {
   DinhHuongChung,
   DinhHuongDaDangKy,
 } from '../../services/sinhVien/studyOrientationService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const StudyOrientationScreen = () => {
-  const navigation = useNavigation();
+  useTheme();
   const [chuongTrinhName, setChuongTrinhName] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -115,16 +114,13 @@ const StudyOrientationScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký định hướng học tập</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Định hướng học tập"
+        subtitle={chuongTrinhName || undefined}
+        rightIcon="refresh"
+        onRightPress={loadData}
+      />
 
       <View style={styles.filterBar}>
         <View style={[styles.dropdownTrigger, styles.dropdownReadonly]}>
@@ -220,12 +216,12 @@ const StudyOrientationScreen = () => {
           ))
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   gradient: {},
   header: {
     flexDirection: 'row',
@@ -316,6 +312,6 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   huyBtnText: { color: '#FFFFFF', fontWeight: '700', marginLeft: 6, fontSize: 13 },
-});
+}));
 
 export default StudyOrientationScreen;

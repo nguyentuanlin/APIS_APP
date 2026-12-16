@@ -5,77 +5,68 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Text,
+  RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import MenuIcon from '../../components/MenuIcon';
+import StudentHeader from '../../components/StudentHeader';
 import { useNavigation } from '@react-navigation/native';
-import { Text } from 'react-native';
 import menuService, { MenuItem } from '../../services/chung/menuService';
+import { targetForStudentMenu } from '../../config/studentRoutes';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const RegistrationMenuScreen = () => {
+  useTheme();
   const navigation = useNavigation();
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
 
   useEffect(() => {
     loadMenu();
   }, []);
 
-  const loadMenu = async () => {
+  const loadMenu = async (isRefresh = false) => {
     try {
-      setLoading(true);
-      console.log('[RegistrationMenuScreen] Loading menu...');
-      
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setLoadError('');
       const allMenus = await menuService.getMenuByUser();
-      console.log('[RegistrationMenuScreen] All menus loaded:', allMenus.length);
-      
       const registrationMenus = menuService.getRegistrationMenus(allMenus);
-      console.log('[RegistrationMenuScreen] Registration menus:', registrationMenus.length);
-      
       setMenuItems(registrationMenus);
-    } catch (error) {
+    } catch (error: any) {
       console.error('[RegistrationMenuScreen] Error loading menu:', error);
+      setLoadError(error?.message || 'Không thể tải danh sách chức năng đăng ký.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   const handleMenuPress = (item: MenuItem) => {
-    // Map menu items to screens based on actual API MACHUCNANG
+    // Ưu tiên route động chuẩn cổng SV web mới (studentRoutes.ts — hỗ trợ đủ 34 màn + params #xemnv)
+    const target = targetForStudentMenu(item.DUONGDANFILE, item.DUONGDANHIENTHI);
+    if (target?.screen) {
+      (navigation as any).navigate(target.screen, target.params);
+      return;
+    }
+
     const menuMapping: { [key: string]: string } = {
-      'CSV.DAKY': 'CourseRegistration', // Đăng ký học
-      'CSV.NVON': 'WishlistRegistration', // Đăng ký nguyện vọng
-      'CSV.TCDAKY': 'RegistrationResult', // Tra cứu kết quả đăng ký
-      'CSVDKDH': 'StudyOrientation', // Đăng ký định hướng học tập
-      'CSVDKTMT': 'ExamRetake', // Đăng ký thi lại
+      'CSV.DAKY': 'CourseRegistration',
+      'CSV.NVON': 'WishlistRegistration',
+      'CSV.TCDAKY': 'RegistrationResult',
+      'CSVDKDH': 'StudyOrientation',
+      'CSVDKTMT': 'ExamRetake',
+      'DKCND': 'GradeRecognition',
+      'CSV.HXTN': 'GraduationApplication',
     };
 
     const screenName = menuMapping[item.MACHUCNANG];
     if (screenName) {
-      // @ts-ignore
-      navigation.navigate(screenName);
-    } else {
-      console.log('[RegistrationMenuScreen] No screen mapping for:', item.MACHUCNANG, item.TENCHUCNANG);
-      // Fallback to CourseRegistration for any registration-related menu
-      if (item.TENCHUCNANG.toLowerCase().includes('đăng ký')) {
-        // @ts-ignore
-        navigation.navigate('CourseRegistration');
-      }
+      (navigation as any).navigate(screenName);
     }
-  };
-
-  const getMenuIcon = (machucnang: string): string => {
-    const iconMap: { [key: string]: string } = {
-      'CSV.DAKY': 'edit-note',
-      'CSV.NVON': 'favorite',
-      'CSVXEDM': 'visibility',
-      'CSV.TCDAKY': 'search',
-      'CSVDKDH': 'explore',
-      'CSVDKTMT': 'assignment',
-    };
-    
-    return iconMap[machucnang] || 'circle';
   };
 
   const getMenuColor = (machucnang: string): string => {
@@ -93,38 +84,46 @@ const RegistrationMenuScreen = () => {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container}>
-        <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-          <View style={styles.header}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-              <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>Đăng ký trực tuyến</Text>
-            <View style={styles.backButton} />
-          </View>
-        </LinearGradient>
-
+      <View style={styles.container}>
+        <StudentHeader title="Đăng ký trực tuyến" />
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+          <ActivityIndicator size="large" color="#2563EB" />
           <Text style={styles.loadingText}>Đang tải menu...</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký trực tuyến</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Đăng ký trực tuyến"
+        rightIcon="refresh"
+        onRightPress={() => loadMenu(true)}
+      />
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadMenu(true)} />}
+      >
+        {!!loadError ? (
+          <View style={{ margin: 16, padding: 20, backgroundColor: '#FFFFFF', borderRadius: 12, alignItems: 'center', gap: 10 }}>
+            <MaterialIcons name="error-outline" size={32} color="#DC2626" />
+            <Text style={{ fontSize: 14, color: '#DC2626', textAlign: 'center' }}>{loadError}</Text>
+            <TouchableOpacity
+              onPress={() => loadMenu()}
+              style={{ backgroundColor: '#1E40AF', paddingHorizontal: 18, paddingVertical: 8, borderRadius: 8 }}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Thử lại</Text>
+            </TouchableOpacity>
+          </View>
+        ) : menuItems.length === 0 ? (
+          <View style={{ margin: 16, padding: 24, backgroundColor: '#FFFFFF', borderRadius: 12, alignItems: 'center', gap: 8 }}>
+            <MaterialIcons name="inbox" size={40} color="#94A3B8" />
+            <Text style={{ fontSize: 14, color: '#64748B' }}>Hiện chưa có chức năng đăng ký khả dụng</Text>
+          </View>
+        ) : (
         <View style={styles.menuContainer}>
           {menuItems.map((item, index) => (
             <TouchableOpacity
@@ -134,7 +133,15 @@ const RegistrationMenuScreen = () => {
             >
               <View style={styles.menuIconContainer}>
                 <View style={[styles.menuIcon, { backgroundColor: `${getMenuColor(item.MACHUCNANG)}15` }]}>
-                  <MaterialIcons name={getMenuIcon(item.MACHUCNANG) as any} size={24} color={getMenuColor(item.MACHUCNANG)} />
+                  <MenuIcon
+                    machucnang={item.MACHUCNANG}
+                    tenanh={item.TENANH}
+                    tenchucnang={item.TENCHUCNANG}
+                    duongdanfile={item.DUONGDANFILE}
+                    duongdanhienthi={item.DUONGDANHIENTHI}
+                    size={24}
+                    color={getMenuColor(item.MACHUCNANG)}
+                  />
                 </View>
                 {index < menuItems.length - 1 && <View style={styles.connector} />}
               </View>
@@ -150,26 +157,26 @@ const RegistrationMenuScreen = () => {
             </TouchableOpacity>
           ))}
         </View>
+        )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
   gradient: {
-    paddingBottom: 20,
+    paddingBottom: 6,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 16,
+    paddingVertical: 12,
   },
   backButton: {
     padding: 8,
@@ -245,6 +252,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#6B7280',
   },
-});
+}));
 
 export default RegistrationMenuScreen;

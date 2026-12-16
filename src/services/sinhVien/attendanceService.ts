@@ -60,9 +60,13 @@ export interface WeeklySchedule {
 
 export interface ClassStudent {
   ID: string;
+  QLSV_NGUOIHOC_ID?: string;
   QLSV_NGUOIHOC_MASO: string;
   QLSV_NGUOIHOC_HODEM: string;
   QLSV_NGUOIHOC_TEN: string;
+  SOBUOIVANG?: string;
+  MATLENHNGUOIHOC?: string;
+  isMe?: boolean;
 }
 
 class AttendanceService {
@@ -99,8 +103,9 @@ class AttendanceService {
               .join('')
           );
           const payload = JSON.parse(payloadJson);
-          if (payload.sub) {
-            const userId = payload.sub.split(';')[0];
+          const uniqueName = payload.unique_name || payload.sub;
+          if (uniqueName) {
+            const userId = String(uniqueName).split(';')[0];
             return userId;
           }
         }
@@ -281,19 +286,16 @@ class AttendanceService {
     }
   }
 
-  // Lấy danh sách sinh viên của lớp học phần (theo ngày ghi nhận)
+  // Lấy danh sách sinh viên của lớp học phần (theo buổi học: ngày + giờ/phút bắt đầu — đồng bộ CongSinhVien/src/lib/timetable.ts)
   async getClassStudents(
     lopHocPhanId: string,
     ngayGhiNhan: string,
-    tuKhoa: string = ''
+    tuKhoa: string = '',
+    dGio: number = 0,
+    dPhut: number = 0,
+    dGiay: number = 0
   ): Promise<ClassStudent[]> {
     try {
-      console.log('[AttendanceService] getClassStudents: request', {
-        lopHocPhanId,
-        ngayGhiNhan,
-        tuKhoa,
-      });
-
       const token = await this.getAuthToken();
       const userId = await this.getUserId();
 
@@ -303,6 +305,9 @@ class AttendanceService {
         strChucNang_Id: 'B46109CD333D4E3DAC50D43E8607ED46',
         strDaoTao_LopHocPhan_Id: lopHocPhanId,
         strNgayGhiNhan: ngayGhiNhan,
+        dGio,
+        dPhut,
+        dGiay,
         strNguoiThucHien_Id: userId,
         strReport_Id: '',
         strTuKhoa: tuKhoa,
@@ -346,16 +351,79 @@ class AttendanceService {
         rows: Array.isArray(rows) ? rows.length : -1,
       });
 
-      return (rows as any[]).map((row) => ({
-        ID: String(row.ID ?? ''),
-        QLSV_NGUOIHOC_MASO: String(row.QLSV_NGUOIHOC_MASO ?? ''),
-        QLSV_NGUOIHOC_HODEM: String(row.QLSV_NGUOIHOC_HODEM ?? ''),
-        QLSV_NGUOIHOC_TEN: String(row.QLSV_NGUOIHOC_TEN ?? ''),
-      }));
+      return (rows as any[]).map((row) => {
+        const studentId = String(row.QLSV_NGUOIHOC_ID ?? row.ID ?? '');
+        return {
+          ID: String(row.ID ?? studentId),
+          QLSV_NGUOIHOC_ID: studentId,
+          QLSV_NGUOIHOC_MASO: String(row.QLSV_NGUOIHOC_MASO ?? ''),
+          QLSV_NGUOIHOC_HODEM: String(row.QLSV_NGUOIHOC_HODEM ?? ''),
+          QLSV_NGUOIHOC_TEN: String(row.QLSV_NGUOIHOC_TEN ?? ''),
+          SOBUOIVANG: row.SOBUOIVANG != null ? String(row.SOBUOIVANG) : undefined,
+          MATLENHNGUOIHOC: row.MATLENHNGUOIHOC != null ? String(row.MATLENHNGUOIHOC) : undefined,
+          isMe: !!userId && studentId === userId,
+        };
+      });
     } catch (error) {
       console.error('[AttendanceService] Error fetching class students:', error);
       throw error;
     }
+  }
+
+  /**
+   * Tự điểm danh bằng mật lệnh — đồng bộ CongSinhVien (src/lib/timetable.ts saveSelfCheckin).
+   * Gửi form POST tới CC_ThongTin/Them_QLSV_NguoiHoc_TuGhiNhan (không mã hóa iM).
+   */
+  async saveSelfCheckin(params: {
+    classListId: string;
+    date: string;
+    hour: number;
+    minute: number;
+    keyword: string;
+  }): Promise<{ success: boolean; message: string }> {
+    const token = await this.getAuthToken();
+    const userId = await this.getUserId();
+    const action = 'CC_ThongTin/Them_QLSV_NguoiHoc_TuGhiNhan';
+
+    const formEntries: Record<string, string> = {
+      action,
+      type: 'POST',
+      strChucNang_Id: 'B46109CD333D4E3DAC50D43E8607ED46',
+      strDaoTao_LopQuanLy_Id: '',
+      strDiem_DanhSach_Id: params.classListId,
+      strNgayGhiNhan: params.date,
+      strGio: String(params.hour),
+      strPhut: String(params.minute),
+      strGiay: '0',
+      strIp: '',
+      strNoiDungTuGhiNhan: params.keyword.trim(),
+      strNguoiThucHien_Id: userId,
+      strQLSV_NguoiHoc_Id: userId,
+      strDaoTao_ChuongTrinh_Id: '',
+      strQLSV_TrangThaiNguoiHoc_Id: '',
+    };
+
+    const body = Object.entries(formEntries)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+      .join('&');
+
+    const response = await fetch(`${API_HOSTS.chuyenCan}/${action}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        Authorization: `Bearer ${token}`,
+      },
+      body,
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    const json = await response.json();
+    return {
+      success: Boolean(json?.Success),
+      message: String(json?.Message || (json?.Success ? 'Điểm danh thành công' : 'Điểm danh thất bại')),
+    };
   }
 }
 

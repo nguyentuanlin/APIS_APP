@@ -9,6 +9,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Alert,
   Modal,
@@ -22,6 +23,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import uniformRegistrationService, {
   DotDangKy,
   KetQuaDangKy,
@@ -29,6 +31,7 @@ import uniformRegistrationService, {
   moneyOf,
 } from '../../services/sinhVien/uniformRegistrationService';
 import { errorText, formatMoney } from '../../services/sinhVien/financeMhClient';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 /** Số lượng phải là số nguyên dương (1.5 / 0 / rỗng → null) */
 const parseSoLuong = (raw: string | undefined): number | null => {
@@ -37,6 +40,7 @@ const parseSoLuong = (raw: string | undefined): number | null => {
 };
 
 const UniformRegistrationScreen = () => {
+  useTheme();
   const navigation = useNavigation();
 
   const [dotList, setDotList] = useState<DotDangKy[]>([]);
@@ -443,18 +447,13 @@ const UniformRegistrationScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            Đồng phục - bảo hiểm
-          </Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Đồng phục - Bảo hiểm"
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+        rightDisabled={loadingDot || refreshing}
+      />
 
       {loadingDot ? (
         <View style={styles.center}>
@@ -505,7 +504,8 @@ const UniformRegistrationScreen = () => {
 
       {/* Chọn đợt */}
       <Modal visible={dotPickerOpen} transparent animationType="fade" onRequestClose={() => setDotPickerOpen(false)}>
-        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setDotPickerOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setDotPickerOpen(false)} />
           <View style={styles.modalSheet}>
             <Text style={styles.modalTitle}>Chọn đợt đăng ký</Text>
             <FlatList
@@ -528,12 +528,13 @@ const UniformRegistrationScreen = () => {
               ItemSeparatorComponent={() => <View style={styles.modalSeparator} />}
             />
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* Xác nhận không mua */}
       <Modal visible={!!khongMuaRow} transparent animationType="slide" onRequestClose={() => setKhongMuaRow(null)}>
         <KeyboardAvoidingView style={styles.sheetBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <Pressable style={{ flex: 1, width: '100%' }} onPress={() => setKhongMuaRow(null)} />
           <View style={styles.sheet}>
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>Xác nhận không {moTaLoai}</Text>
@@ -549,6 +550,7 @@ const UniformRegistrationScreen = () => {
               style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
               multiline
               placeholder="Nhập lý do…"
+              placeholderTextColor="#94A3B8"
               value={lyDo}
               onChangeText={setLyDo}
             />
@@ -556,6 +558,7 @@ const UniformRegistrationScreen = () => {
             <TextInput
               style={styles.input}
               placeholder="URL hoặc đường dẫn file minh chứng"
+              placeholderTextColor="#94A3B8"
               autoCapitalize="none"
               value={minhChung}
               onChangeText={setMinhChung}
@@ -575,7 +578,7 @@ const UniformRegistrationScreen = () => {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
@@ -597,7 +600,7 @@ const Empty = ({
   </View>
 );
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F3F4F6' },
   header: {
     flexDirection: 'row',
@@ -725,6 +728,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#111827',
   },
-});
+}));
 
 export default UniformRegistrationScreen;

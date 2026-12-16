@@ -1,19 +1,21 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
+  Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Alert,
   RefreshControl,
   Modal,
+  TextInput,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import StudentHeader from '../../components/StudentHeader';
+import { useAdaptiveStyles } from '../../contexts/ThemeContext';
 import { useNavigation } from '@react-navigation/native';
-import { Text } from 'react-native';
 import courseRegistrationService, {
   RegistrationPlan,
   Course,
@@ -23,16 +25,9 @@ import courseRegistrationService, {
   RegProgram,
   RegFinance,
 } from '../../services/sinhVien/courseRegistrationService';
-import RegistrationSummary from '../../components/RegistrationSummary';
-import CourseFilterModal from '../../components/CourseFilterModal';
+import CourseFilterModal, { FilterOptions } from '../../components/CourseFilterModal';
 import type { CourseClassDetailParams } from './CourseClassDetailScreen';
 import type { RegisteredClassesParams } from './RegisteredClassesScreen';
-
-interface FilterOptions {
-  studyDays: number[];
-  registrationMethod: 'all' | 'registered' | 'available';
-  searchText: string;
-}
 
 type NavLike = {
   navigate: (name: string, params?: object) => void;
@@ -40,14 +35,29 @@ type NavLike = {
   addListener: (event: 'focus', cb: () => void) => () => void;
 };
 
-// Thứ 2 → Chủ nhật (8) — dùng cho bộ lọc thứ học (lọc tại máy trên danh sách lớp đang mở)
 const ALL_STUDY_DAYS: StudyDay[] = [2, 3, 4, 5, 6, 7, 8].map((d) => ({ THUHOC: d }));
 const NO_INSTRUCTORS: Instructor[] = [];
 
 type FinanceView = 'balance' | 'extra';
 
+const normalizeText = (s: unknown) =>
+  String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+
+const stripHtml = (v: unknown) =>
+  String(v ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const CourseRegistrationScreen = () => {
   const navigation = useNavigation() as unknown as NavLike;
+  const styles = useAdaptiveStyles(baseStyles);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [programs, setPrograms] = useState<RegProgram[]>([]);
@@ -55,6 +65,8 @@ const CourseRegistrationScreen = () => {
   const [registrationPlans, setRegistrationPlans] = useState<RegistrationPlan[]>([]);
   const [plansError, setPlansError] = useState<string | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<RegistrationPlan | null>(null);
+  const [showPlanSheet, setShowPlanSheet] = useState(false);
+
   const [courses, setCourses] = useState<Course[]>([]);
   const [coursesError, setCoursesError] = useState<string | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
@@ -67,9 +79,8 @@ const CourseRegistrationScreen = () => {
     registrationMethod: 'all',
     searchText: '',
   });
-  const [filteredCourses, setFilteredCourses] = useState<Course[]>([]);
 
-  // Tình trạng tài chính + số lớp đã đăng ký của kế hoạch đang chọn
+  // Tài chính + số lớp đã đăng ký
   const [finance, setFinance] = useState<RegFinance | null>(null);
   const [financeError, setFinanceError] = useState<string | null>(null);
   const [loadingFinance, setLoadingFinance] = useState(false);
@@ -94,19 +105,25 @@ const CourseRegistrationScreen = () => {
   }, []);
 
   const loadPlanScoped = useCallback(async (plan: RegistrationPlan, pg: string) => {
-    // Số lớp đã đăng ký + tín chỉ (bỏ qua lỗi, chỉ là thông tin phụ)
     courseRegistrationService
       .getRegisteredClasses(plan.ID, pg || undefined)
       .then((rows) => {
         if (selectedPlanRef.current?.ID !== plan.ID) return;
         setRegisteredCount(rows.length);
-        const credits = rows.find((r) => r.SOTINCHIDADANGKY !== undefined && r.SOTINCHIDADANGKY !== null);
-        setRegisteredCredits(credits ? String(credits.SOTINCHIDADANGKY) : '');
+        if (rows.length === 0) {
+          setRegisteredCredits('0');
+        } else {
+          const credits = rows.find(
+            (r) => r.SOTINCHIDADANGKY !== undefined && r.SOTINCHIDADANGKY !== null,
+          );
+          setRegisteredCredits(credits ? String(credits.SOTINCHIDADANGKY) : '');
+        }
       })
       .catch(() => {
         if (selectedPlanRef.current?.ID !== plan.ID) return;
         setRegisteredCount(null);
       });
+
     setLoadingFinance(true);
     setFinanceError(null);
     try {
@@ -122,7 +139,6 @@ const CourseRegistrationScreen = () => {
     }
   }, []);
 
-  // Quay lại từ màn chi tiết lớp / kết quả đăng ký → tải lại số liệu của kế hoạch đang chọn
   useEffect(() => {
     const unsub = navigation.addListener('focus', () => {
       if (firstFocus.current) {
@@ -147,7 +163,6 @@ const CourseRegistrationScreen = () => {
       setPrograms(list);
       pg = list[0]?.ID || '';
     } catch (e) {
-      // Không lấy được danh sách chương trình → dùng chương trình đang học (bộ nhớ đệm)
       console.warn('[CourseRegistrationScreen] getPrograms:', e);
       setPrograms([]);
     }
@@ -170,9 +185,9 @@ const CourseRegistrationScreen = () => {
         loadPlanScoped(activePlan, pg);
       } else {
         setCourses([]);
-        setFilteredCourses([]);
         setFinance(null);
         setRegisteredCount(null);
+        setRegisteredCredits('');
       }
     } catch (error) {
       console.error('[CourseRegistrationScreen] Error loading plans:', error);
@@ -187,15 +202,12 @@ const CourseRegistrationScreen = () => {
       setCoursesError(null);
       const courseList = await courseRegistrationService.getAvailableCourses(planId, pg || undefined);
       setCourses(courseList);
-      setFilteredCourses(filterCourses(courseList, filters));
-      // Đang mở 1 học phần → cập nhật lại cờ đã đăng ký của học phần đó
       setSelectedCourse((cur) =>
-        cur ? courseList.find((c) => c.DAOTAO_HOCPHAN_ID === cur.DAOTAO_HOCPHAN_ID) || cur : cur
+        cur ? courseList.find((c) => c.DAOTAO_HOCPHAN_ID === cur.DAOTAO_HOCPHAN_ID) || cur : cur,
       );
     } catch (error) {
       console.error('[CourseRegistrationScreen] Error loading courses:', error);
       setCourses([]);
-      setFilteredCourses([]);
       setCoursesError(error instanceof Error ? error.message : 'Không thể tải danh sách học phần');
     }
   };
@@ -204,12 +216,14 @@ const CourseRegistrationScreen = () => {
     if (id === programId) return;
     setProgramId(id);
     programIdRef.current = id;
+    setFilters({ studyDays: [], registrationMethod: 'all', searchText: '' });
     setLoading(true);
     await loadRegistrationPlans(id);
     setLoading(false);
   };
 
   const selectPlan = (plan: RegistrationPlan) => {
+    setShowPlanSheet(false);
     if (plan.ID === selectedPlan?.ID) return;
     setSelectedPlan(plan);
     selectedPlanRef.current = plan;
@@ -217,6 +231,7 @@ const CourseRegistrationScreen = () => {
     setFinance(null);
     setRegisteredCount(null);
     setRegisteredCredits('');
+    setFilters({ studyDays: [], registrationMethod: 'all', searchText: '' });
     loadCourses(plan.ID, programId);
     loadPlanScoped(plan, programId);
   };
@@ -231,7 +246,7 @@ const CourseRegistrationScreen = () => {
       const classes = await courseRegistrationService.getCourseClasses(
         selectedPlan.ID,
         course.DAOTAO_HOCPHAN_ID,
-        programId || undefined
+        programId || undefined,
       );
       setCourseClasses(classes);
     } catch (error) {
@@ -247,7 +262,6 @@ const CourseRegistrationScreen = () => {
     DAOTAO_CHUONGTRINH_ID: courseClass.DAOTAO_CHUONGTRINH_ID || programId || undefined,
   });
 
-  // Đang gửi đăng ký: chặn bấm lại (tránh gửi lệnh đăng ký thứ 2 khi lệnh trước chưa xong)
   const dangGuiRef = useRef(false);
   const [dangGui, setDangGui] = useState(false);
 
@@ -257,11 +271,11 @@ const CourseRegistrationScreen = () => {
     const course = selectedCourse;
     Alert.alert(
       'Xác nhận đăng ký',
-      `Bạn có chắc chắn muốn đăng ký lớp học phần:\n"${courseClass.TENLOP}"?\n\nHọc phí: ${courseRegistrationService.formatMoney(courseClass.PHISAUKHITRUMIEN)}`,
+      `Đăng ký lớp học phần:\n"${courseClass.TENLOP}"?\n\nHọc phí: ${courseRegistrationService.formatMoney(courseClass.PHISAUKHITRUMIEN)}`,
       [
         { text: 'Quay lại', style: 'cancel' },
         {
-          text: 'Đồng ý',
+          text: 'Đăng ký',
           onPress: async () => {
             if (dangGuiRef.current) return;
             dangGuiRef.current = true;
@@ -272,7 +286,7 @@ const CourseRegistrationScreen = () => {
                 plan.ID,
                 course.DAOTAO_HOCPHAN_ID,
                 courseClass.ID,
-                mainClassFor(courseClass)
+                mainClassFor(courseClass),
               );
             } finally {
               dangGuiRef.current = false;
@@ -283,13 +297,12 @@ const CourseRegistrationScreen = () => {
             } else {
               Alert.alert('Không thành công', result.Message || 'Đăng ký không thành công. Vui lòng thử lại.');
             }
-            // Tải lại số liệu trong mọi trường hợp (như web)
             await loadCourses(plan.ID, programId);
             loadPlanScoped(plan, programId);
             if (expandedCourse) loadCourseDetails(course);
           },
         },
-      ]
+      ],
     );
   };
 
@@ -315,27 +328,30 @@ const CourseRegistrationScreen = () => {
     navigation.navigate('RegisteredClasses', params);
   };
 
-  const filterCourses = (list: Course[], f: FilterOptions): Course[] => {
-    let filtered = [...list];
-    if (f.searchText.trim()) {
-      const searchLower = f.searchText.toLowerCase().trim();
-      filtered = filtered.filter(
-        (course) =>
-          String(course.DAOTAO_HOCPHAN_MA || '').toLowerCase().includes(searchLower) ||
-          String(course.DAOTAO_HOCPHAN_TEN || '').toLowerCase().includes(searchLower)
-      );
+  // Thống kê học phần & lọc nhanh
+  const courseStats = useMemo(() => {
+    let registered = 0;
+    let available = 0;
+    for (const c of courses) {
+      if ((c.DADANGKY ?? 0) > 0) registered++;
+      else available++;
     }
-    if (f.registrationMethod === 'registered') filtered = filtered.filter((c) => (c.DADANGKY ?? 0) > 0);
-    else if (f.registrationMethod === 'available') filtered = filtered.filter((c) => !c.DADANGKY);
-    return filtered;
-  };
+    return { all: courses.length, registered, available };
+  }, [courses]);
 
-  const applyFilters = (newFilters: FilterOptions) => {
-    setFilters(newFilters);
-    setFilteredCourses(filterCourses(courses, newFilters));
-  };
+  const filteredCourses = useMemo(() => {
+    const q = normalizeText(filters.searchText);
+    return courses.filter((course) => {
+      if (filters.registrationMethod === 'registered' && !(course.DADANGKY ?? 0)) return false;
+      if (filters.registrationMethod === 'available' && (course.DADANGKY ?? 0) > 0) return false;
+      if (q) {
+        const hay = normalizeText(`${course.DAOTAO_HOCPHAN_MA} ${course.DAOTAO_HOCPHAN_TEN}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [courses, filters.searchText, filters.registrationMethod]);
 
-  /** Lọc lớp theo thứ học đã chọn trong bộ lọc (THUHOC dạng "2,4" hoặc "Thứ 2") */
   const visibleClasses = (): CourseClass[] => {
     if (filters.studyDays.length === 0) return courseClasses;
     return courseClasses.filter((c) => {
@@ -347,14 +363,6 @@ const CourseRegistrationScreen = () => {
     });
   };
 
-  const getActiveFilterCount = (): number => {
-    let count = 0;
-    if (filters.searchText.trim()) count++;
-    if (filters.studyDays.length > 0) count++;
-    if (filters.registrationMethod !== 'all') count++;
-    return count;
-  };
-
   const onRefresh = async () => {
     setRefreshing(true);
     await loadRegistrationPlans(programId);
@@ -364,124 +372,101 @@ const CourseRegistrationScreen = () => {
   const planWindow = (p: RegistrationPlan): string => {
     const from = [courseRegistrationService.formatDate(p.NGAYBATDAU), p.GIOBATDAU].filter(Boolean).join(' ');
     const to = [courseRegistrationService.formatDate(p.NGAYKETTHUC), p.GIOKETTHUC].filter(Boolean).join(' ');
-    return `${from || '--'} - ${to || '--'}`;
+    return `${from || '--'} → ${to || '--'}`;
   };
-
-  const renderProgramSelector = () =>
-    programs.length > 1 ? (
-      <View style={styles.planSelector}>
-        <Text style={styles.sectionTitle}>Chương trình đào tạo</Text>
-        <View style={styles.chipWrap}>
-          {programs.map((p) => {
-            const active = p.ID === programId;
-            return (
-              <TouchableOpacity
-                key={p.ID}
-                style={[styles.programChip, active && styles.programChipActive]}
-                onPress={() => selectProgram(p.ID)}
-              >
-                {active && <MaterialIcons name="check" size={14} color="#FFFFFF" />}
-                <Text style={[styles.programChipText, active && styles.programChipTextActive]}>{p.TEN}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
-    ) : null;
-
-  const renderPlanSelector = () => (
-    <View style={styles.planSelector}>
-      <Text style={styles.sectionTitle}>Kế hoạch đăng ký</Text>
-      {plansError ? (
-        <View style={styles.inlineError}>
-          <MaterialIcons name="error-outline" size={18} color="#DC2626" />
-          <Text style={styles.inlineErrorText}>{plansError}</Text>
-        </View>
-      ) : registrationPlans.length === 0 ? (
-        <View style={styles.emptyMini}>
-          <MaterialIcons name="event-busy" size={32} color="#9CA3AF" />
-          <Text style={styles.emptyText}>Hiện chưa có kế hoạch đăng ký nào đang mở</Text>
-          <Text style={styles.emptyHint}>Khi nhà trường mở đợt đăng ký học phần, kế hoạch sẽ hiện ở đây.</Text>
-        </View>
-      ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {registrationPlans.map((plan) => (
-            <TouchableOpacity
-              key={plan.ID}
-              style={[styles.planCard, selectedPlan?.ID === plan.ID && styles.selectedPlanCard]}
-              onPress={() => selectPlan(plan)}
-            >
-              {plan.MAKEHOACH ? <Text style={styles.planCode}>{plan.MAKEHOACH}</Text> : null}
-              <Text style={[styles.planTitle, selectedPlan?.ID === plan.ID && styles.selectedPlanTitle]}>
-                {plan.TEN}
-              </Text>
-              <Text style={[styles.planDate, selectedPlan?.ID === plan.ID && styles.selectedPlanDate]}>
-                Đăng ký: {planWindow(plan)}
-              </Text>
-              {plan.THONGTINRUTHP ? (
-                <Text style={styles.planWithdraw}>Chỉ rút học phần: {plan.THONGTINRUTHP}</Text>
-              ) : null}
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      )}
-    </View>
-  );
 
   const renderPlanSummary = () => {
     if (!selectedPlan) return null;
-    const credits = registeredCredits || selectedPlan.SOTINCHIDADANGKY || '';
+    const creditsNum = parseFloat(registeredCredits || String(selectedPlan.SOTINCHIDADANGKY ?? '0')) || 0;
+    const maxTc = Number(selectedPlan.SOTINCHITOIDA) || 0;
+    const minTc = Number(selectedPlan.SOTINCHITOITHIEU) || 0;
+    const pct = maxTc > 0 ? Math.min(100, Math.round((creditsNum / maxTc) * 100)) : 0;
+
     return (
       <View style={styles.summaryCard}>
-        <View style={styles.creditRow}>
-          <View style={styles.creditTile}>
-            <Text style={[styles.creditValue, styles.creditAccent]}>{credits || '0'}</Text>
-            <Text style={styles.creditLabel}>TC đã đăng ký</Text>
+        {/* Plan window banner */}
+        <View style={styles.planMetaStrip}>
+          <MaterialIcons name="schedule" size={14} color="#1D4ED8" />
+          <Text style={styles.planMetaText} numberOfLines={1}>
+            {planWindow(selectedPlan)}
+          </Text>
+        </View>
+        {!!selectedPlan.THONGTINRUTHP && (
+          <Text style={styles.withdrawNote}>Rút HP: {selectedPlan.THONGTINRUTHP}</Text>
+        )}
+
+        {/* Credits progress */}
+        <View style={styles.creditTopRow}>
+          <View>
+            <Text style={styles.creditMainLabel}>Tín chỉ đã đăng ký</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
+              <Text style={styles.creditBig}>{creditsNum}</Text>
+              <Text style={styles.creditLimit}>
+                {maxTc > 0 ? `/ ${maxTc} TC tối đa` : 'TC'}
+                {minTc > 0 ? ` (tối thiểu ${minTc})` : ''}
+              </Text>
+            </View>
           </View>
-          <View style={styles.creditTile}>
-            <Text style={styles.creditValue}>{selectedPlan.SOTINCHITOITHIEU || '-'}</Text>
-            <Text style={styles.creditLabel}>Tối thiểu</Text>
-          </View>
-          <View style={styles.creditTile}>
-            <Text style={styles.creditValue}>{selectedPlan.SOTINCHITOIDA || '-'}</Text>
-            <Text style={styles.creditLabel}>Tối đa</Text>
-          </View>
+          <TouchableOpacity style={styles.resultShortcutBtn} onPress={openRegistered} activeOpacity={0.8}>
+            <MaterialIcons name="playlist-add-check" size={17} color="#FFFFFF" />
+            <Text style={styles.resultShortcutText}>
+              Kết quả{registeredCount !== null ? ` (${registeredCount})` : ''}
+            </Text>
+          </TouchableOpacity>
         </View>
 
-        <TouchableOpacity style={styles.moneyRow} onPress={() => setFinanceView('balance')}>
-          <MaterialIcons name="account-balance-wallet" size={18} color="#1E40AF" />
-          <Text style={styles.moneyLabel}>Số dư tài khoản hiện tại</Text>
-          {loadingFinance ? (
-            <ActivityIndicator size="small" color="#3B82F6" />
-          ) : (
-            <Text style={[styles.moneyValue, { color: '#1E40AF' }]}>
-              {finance ? courseRegistrationService.formatMoney(finance.balance) : '-'}
-            </Text>
-          )}
-          <MaterialIcons name="chevron-right" size={20} color="#9CA3AF" />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.moneyRow} onPress={() => setFinanceView('extra')}>
-          <MaterialIcons name="receipt-long" size={18} color="#EA580C" />
-          <Text style={styles.moneyLabel}>Số phát sinh thêm trong đợt</Text>
-          {loadingFinance ? (
-            <ActivityIndicator size="small" color="#3B82F6" />
-          ) : (
-            <Text style={[styles.moneyValue, { color: '#EA580C' }]}>
-              {finance ? courseRegistrationService.formatMoney(finance.extraSum) : '-'}
-            </Text>
-          )}
-          <MaterialIcons name="chevron-right" size={20} color="#9CA3AF" />
-        </TouchableOpacity>
+        {maxTc > 0 && (
+          <View style={styles.creditTrack}>
+            <View
+              style={[
+                styles.creditFill,
+                {
+                  width: `${pct}%`,
+                  backgroundColor: creditsNum >= minTc ? '#10B981' : '#3B82F6',
+                },
+              ]}
+            />
+          </View>
+        )}
 
-        <TouchableOpacity style={styles.registeredButton} onPress={openRegistered}>
-          <MaterialIcons name="playlist-add-check" size={20} color="#1E40AF" />
-          <Text style={styles.registeredButtonText}>Xem kết quả, hủy và đổi lớp</Text>
-          {registeredCount !== null && (
-            <View style={styles.countBadge}>
-              <Text style={styles.countBadgeText}>{registeredCount}</Text>
+        {/* 2 Compact Finance Pills */}
+        <View style={styles.financeRow}>
+          <TouchableOpacity
+            style={styles.financePill}
+            onPress={() => setFinanceView('balance')}
+            activeOpacity={0.75}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <MaterialIcons name="account-balance-wallet" size={15} color="#1D4ED8" />
+              <Text style={styles.financePillLabel}>Số dư TK</Text>
             </View>
-          )}
-        </TouchableOpacity>
+            {loadingFinance ? (
+              <ActivityIndicator size="small" color="#2563EB" />
+            ) : (
+              <Text style={[styles.financePillVal, { color: '#1E3A8A' }]} numberOfLines={1}>
+                {finance ? courseRegistrationService.formatMoney(finance.balance) : '—'}
+              </Text>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.financePill, styles.financePillOrange]}
+            onPress={() => setFinanceView('extra')}
+            activeOpacity={0.75}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <MaterialIcons name="receipt-long" size={15} color="#EA580C" />
+              <Text style={styles.financePillLabel}>Phát sinh đợt</Text>
+            </View>
+            {loadingFinance ? (
+              <ActivityIndicator size="small" color="#EA580C" />
+            ) : (
+              <Text style={[styles.financePillVal, { color: '#C2410C' }]} numberOfLines={1}>
+                {finance ? courseRegistrationService.formatMoney(finance.extraSum) : '—'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
     );
   };
@@ -492,71 +477,108 @@ const CourseRegistrationScreen = () => {
     const expected = Number(courseClass.SOLUONGDUKIENHOC) || 0;
     const actual = Number(courseClass.SOTHUCTEDANGKYHOC) || 0;
     const full = expected > 0 && actual >= expected;
+    const slotPct = expected > 0 ? Math.min(100, Math.round((actual / expected) * 100)) : 0;
+    const slotColor = full ? '#DC2626' : slotPct >= 80 ? '#D97706' : '#10B981';
+
     const label = courseRegistered
       ? group
         ? `Đủ ${groupCount || ''} lớp`.replace('  ', ' ')
-        : 'Đã đăng ký HP'
+        : 'Đã ĐK môn'
       : group
-      ? groupCount > 1
-        ? `Chọn thêm ${groupCount - 1} lớp`
-        : 'Chọn lớp nhóm'
-      : full
-      ? 'Đầy'
-      : 'Đăng ký';
+        ? groupCount > 1
+          ? `Chọn nhóm (${groupCount})`
+          : 'Chọn lớp nhóm'
+        : full
+          ? 'Đã đầy'
+          : 'Đăng ký';
     const disabled = courseRegistered || (!group && full);
+
     return (
-      <View key={courseClass.ID} style={[styles.classCard, courseRegistered && styles.classCardRegistered]}>
-        <View style={styles.classHeader}>
-          <Text style={styles.className}>{courseClass.TENLOP}</Text>
-          {courseClass.MALOP ? <Text style={styles.classCode}>{courseClass.MALOP}</Text> : null}
+      <View key={courseClass.ID} style={[styles.classCard, full && !courseRegistered && styles.classCardFull]}>
+        <View style={styles.classTop}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.className}>{courseClass.TENLOP}</Text>
+            {!!courseClass.MALOP && <Text style={styles.classCode}>{courseClass.MALOP}</Text>}
+          </View>
+          <View style={styles.feeChip}>
+            <Text style={styles.feeChipText}>
+              {courseRegistrationService.formatMoney(courseClass.PHISAUKHITRUMIEN)}
+            </Text>
+          </View>
         </View>
-        <View style={styles.classInfo}>
-          {courseClass.NGAYBATDAU || courseClass.NGAYKETTHUC ? (
-            <Text style={styles.classDetail}>
-              Thời gian: {courseRegistrationService.formatDate(courseClass.NGAYBATDAU)} -{' '}
-              {courseRegistrationService.formatDate(courseClass.NGAYKETTHUC)}
-            </Text>
-          ) : null}
-          {courseClass.THUHOC ? (
-            <Text style={styles.classDetail}>
-              Thứ học: {courseRegistrationService.formatStudyDays(String(courseClass.THUHOC))}
-            </Text>
-          ) : null}
-          {courseClass.GIANGVIEN ? (
-            <Text style={styles.classDetail} numberOfLines={1}>
-              Giảng viên: {String(courseClass.GIANGVIEN).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
-            </Text>
-          ) : null}
-          <Text style={[styles.classDetail, full && { color: '#DC2626' }]}>
-            Đã đăng ký / Tổng số: {actual}/{expected || '-'}
-          </Text>
-          {group && groupCount > 1 ? (
-            <Text style={[styles.classDetail, { color: '#EA580C' }]}>Nhóm {groupCount} lớp (kèm lớp TH/TL)</Text>
-          ) : null}
-          <Text style={styles.classDetail}>
-            Học phí: {courseRegistrationService.formatMoney(courseClass.PHISAUKHITRUMIEN)}
+
+        {/* Slot progress bar */}
+        <View style={styles.slotRow}>
+          <View style={styles.slotTrack}>
+            <View style={[styles.slotFill, { width: `${slotPct}%`, backgroundColor: slotColor }]} />
+          </View>
+          <Text style={[styles.slotText, { color: slotColor }]}>
+            {actual}/{expected || '-'} SV{full ? ' · Đầy' : ''}
           </Text>
         </View>
+
+        {/* Info chips */}
+        <View style={styles.classMetaWrap}>
+          {!!courseClass.THUHOC && (
+            <View style={styles.classChip}>
+              <MaterialIcons name="today" size={13} color="#475569" />
+              <Text style={styles.classChipText}>
+                {courseRegistrationService.formatStudyDays(String(courseClass.THUHOC))}
+              </Text>
+            </View>
+          )}
+          {(courseClass.NGAYBATDAU || courseClass.NGAYKETTHUC) && (
+            <View style={styles.classChip}>
+              <MaterialIcons name="date-range" size={13} color="#475569" />
+              <Text style={styles.classChipText}>
+                {courseRegistrationService.formatDate(courseClass.NGAYBATDAU)} -{' '}
+                {courseRegistrationService.formatDate(courseClass.NGAYKETTHUC)}
+              </Text>
+            </View>
+          )}
+          {!!courseClass.GIANGVIEN && (
+            <View style={styles.classChip}>
+              <MaterialIcons name="person" size={13} color="#475569" />
+              <Text style={styles.classChipText} numberOfLines={1}>
+                {stripHtml(courseClass.GIANGVIEN)}
+              </Text>
+            </View>
+          )}
+          {group && groupCount > 1 && (
+            <View style={[styles.classChip, { backgroundColor: '#FFF7ED' }]}>
+              <MaterialIcons name="layers" size={13} color="#EA580C" />
+              <Text style={[styles.classChipText, { color: '#C2410C', fontWeight: '700' }]}>
+                Nhóm {groupCount} lớp (kèm TH/TL)
+              </Text>
+            </View>
+          )}
+        </View>
+
         <View style={styles.classActions}>
-          <TouchableOpacity style={styles.viewDetailButton} onPress={() => openClassDetail(courseClass)}>
-            <MaterialIcons name="visibility" size={16} color="#3B82F6" />
-            <Text style={styles.viewDetailText}>Xem chi tiết</Text>
+          <TouchableOpacity
+            style={styles.detailBtn}
+            onPress={() => openClassDetail(courseClass)}
+            activeOpacity={0.75}
+          >
+            <MaterialIcons name="visibility" size={15} color="#1D4ED8" />
+            <Text style={styles.detailBtnText}>Lịch & chi tiết</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[
-              styles.quickRegisterButton,
-              group && !courseRegistered && styles.groupButton,
-              disabled && (courseRegistered ? styles.registeredDoneButton : styles.disabledButton),
+              styles.registerBtn,
+              group && !courseRegistered && styles.registerBtnGroup,
+              disabled && (courseRegistered ? styles.registerBtnDone : styles.registerBtnDisabled),
             ]}
             onPress={() => (group ? openClassDetail(courseClass) : handleRegisterCourse(courseClass))}
             disabled={disabled || dangGui}
+            activeOpacity={0.8}
           >
             <MaterialIcons
-              name={courseRegistered ? 'check-circle' : group ? 'layers' : 'add'}
+              name={courseRegistered ? 'check-circle' : group ? 'layers' : full ? 'block' : 'add-circle-outline'}
               size={16}
               color="#FFFFFF"
             />
-            <Text style={styles.quickRegisterText}>{label}</Text>
+            <Text style={styles.registerBtnText}>{label}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -569,51 +591,74 @@ const CourseRegistrationScreen = () => {
     const classes = isExpanded ? visibleClasses() : [];
 
     return (
-      <View key={course.ID} style={styles.courseCard}>
+      <View
+        key={course.ID}
+        style={[
+          styles.courseCard,
+          isRegistered && styles.courseCardRegistered,
+          isExpanded && styles.courseCardExpanded,
+        ]}
+      >
         <TouchableOpacity
           style={styles.courseHeader}
           onPress={() => {
             if (isExpanded) setExpandedCourse(null);
             else loadCourseDetails(course);
           }}
+          activeOpacity={0.75}
         >
-          <View style={styles.courseInfo}>
-            <View style={styles.courseCodeContainer}>
+          <View style={[styles.courseTcBox, isRegistered && styles.courseTcBoxDone]}>
+            <Text style={[styles.courseTcNum, isRegistered && { color: '#059669' }]}>
+              {course.DAOTAO_HOCPHAN_SOTINCHI || '-'}
+            </Text>
+            <Text style={[styles.courseTcLbl, isRegistered && { color: '#059669' }]}>TC</Text>
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={styles.courseName} numberOfLines={2}>
+              {course.DAOTAO_HOCPHAN_TEN}
+            </Text>
+            <View style={styles.courseMetaRow}>
               <Text style={styles.courseCode}>{course.DAOTAO_HOCPHAN_MA}</Text>
-              {isRegistered && (
-                <View style={styles.registeredBadge}>
-                  <MaterialIcons name="check-circle" size={16} color="#10B981" />
-                  <Text style={styles.registeredText}>Đã đăng ký</Text>
+              {isRegistered ? (
+                <View style={styles.regBadge}>
+                  <MaterialIcons name="check-circle" size={12} color="#059669" />
+                  <Text style={styles.regBadgeText}>Đã đăng ký</Text>
                 </View>
+              ) : (
+                <Text style={styles.tapHint}>Chạm để chọn lớp</Text>
               )}
             </View>
-            <Text style={styles.courseName}>{course.DAOTAO_HOCPHAN_TEN}</Text>
-            {course.DAOTAO_HOCPHAN_SOTINCHI ? (
-              <Text style={styles.courseCredits}>{course.DAOTAO_HOCPHAN_SOTINCHI} tín chỉ</Text>
-            ) : null}
           </View>
-          <MaterialIcons name={isExpanded ? 'expand-less' : 'expand-more'} size={24} color="#6B7280" />
+
+          <MaterialIcons
+            name={isExpanded ? 'expand-less' : 'expand-more'}
+            size={22}
+            color="#64748B"
+          />
         </TouchableOpacity>
 
         {isExpanded && (
-          <View style={styles.courseDetails}>
+          <View style={styles.courseBody}>
             {loadingClasses ? (
-              <View style={styles.emptyMini}>
-                <ActivityIndicator size="small" color="#3B82F6" />
-                <Text style={styles.emptyHint}>Đang tải lớp học phần...</Text>
+              <View style={styles.loadingMini}>
+                <ActivityIndicator size="small" color="#2563EB" />
+                <Text style={styles.loadingMiniText}>Đang tải danh sách lớp mở...</Text>
               </View>
             ) : classes.length === 0 ? (
-              <View style={styles.emptyMini}>
-                <MaterialIcons name="layers-clear" size={28} color="#9CA3AF" />
-                <Text style={styles.emptyHint}>
+              <View style={styles.loadingMini}>
+                <MaterialIcons name="layers-clear" size={24} color="#94A3B8" />
+                <Text style={styles.loadingMiniText}>
                   {filters.studyDays.length > 0 && courseClasses.length > 0
-                    ? 'Không có lớp khớp thứ học đã lọc'
-                    : 'Không có lớp học phần nào'}
+                    ? 'Không có lớp khớp thứ học đang lọc'
+                    : 'Chưa có lớp học phần nào mở'}
                 </Text>
               </View>
             ) : (
-              <View style={styles.detailSection}>
-                <Text style={styles.detailTitle}>Lớp học phần ({classes.length}):</Text>
+              <View style={styles.classesList}>
+                <Text style={styles.classesCountTitle}>
+                  Danh sách lớp mở ({classes.length})
+                </Text>
                 {classes.map((c) => renderClassCard(c, isRegistered))}
               </View>
             )}
@@ -631,35 +676,41 @@ const CourseRegistrationScreen = () => {
       onRequestClose={() => setFinanceView(null)}
     >
       <View style={styles.modalBackdrop}>
+        <Pressable style={{ flex: 1, width: '100%' }} onPress={() => setFinanceView(null)} />
         <View style={styles.modalSheet}>
+          <View style={styles.sheetHandle} />
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
-              {financeView === 'extra' ? 'Số phát sinh thêm trong đợt' : 'Số dư tài khoản hiện tại'}
+              {financeView === 'extra' ? 'Phát sinh thêm trong đợt' : 'Số dư tài khoản hiện tại'}
             </Text>
-            <TouchableOpacity onPress={() => setFinanceView(null)}>
-              <MaterialIcons name="close" size={24} color="#6B7280" />
+            <TouchableOpacity style={styles.closeBtn} onPress={() => setFinanceView(null)}>
+              <MaterialIcons name="close" size={19} color="#475569" />
             </TouchableOpacity>
           </View>
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>
             {loadingFinance && !finance ? (
-              <ActivityIndicator size="large" color="#3B82F6" style={{ marginVertical: 24 }} />
+              <ActivityIndicator size="large" color="#2563EB" style={{ marginVertical: 24 }} />
             ) : !finance ? (
-              <Text style={styles.emptyHint}>{financeError || 'Chưa có thông tin tài chính trong đợt đăng ký này.'}</Text>
+              <Text style={styles.emptyHint}>
+                {financeError || 'Chưa có thông tin tài chính trong đợt đăng ký này.'}
+              </Text>
             ) : financeView === 'extra' ? (
               finance.extras.length === 0 ? (
                 <Text style={styles.emptyHint}>Không có khoản phát sinh thêm trong đợt này.</Text>
               ) : (
                 finance.extras.map((e, i) => (
                   <View key={i} style={styles.financeItem}>
-                    <Text style={styles.financeTitle}>{e.DANGKY_LOPHOCPHAN_TEN || e.DAOTAO_HOCPHAN_TEN}</Text>
+                    <Text style={styles.financeTitle}>
+                      {e.DANGKY_LOPHOCPHAN_TEN || e.DAOTAO_HOCPHAN_TEN}
+                    </Text>
                     <Text style={styles.financeMeta}>
                       {e.DAOTAO_HOCPHAN_TEN}
                       {e.DAOTAO_HOCPHAN_MA ? ` - ${e.DAOTAO_HOCPHAN_MA}` : ''}
                     </Text>
                     <Text style={styles.financeMeta}>
                       {e.TAICHINH_CACKHOANTHU_TEN}
-                      {e.SOTINCHI ? ` • ${e.SOTINCHI} TC` : ''}
-                      {e.KIEUHOC_TEN ? ` • ${e.KIEUHOC_TEN}` : ''}
+                      {e.SOTINCHI ? ` · ${e.SOTINCHI} TC` : ''}
+                      {e.KIEUHOC_TEN ? ` · ${e.KIEUHOC_TEN}` : ''}
                     </Text>
                     <View style={styles.financeLine}>
                       <Text style={styles.financeMeta}>Số tiền</Text>
@@ -667,7 +718,9 @@ const CourseRegistrationScreen = () => {
                     </View>
                     {e.SOTIENDUOCMIEN && Number(e.SOTIENDUOCMIEN) !== 0 ? (
                       <View style={styles.financeLine}>
-                        <Text style={styles.financeMeta}>Miễn {e.PHAMTRAMMIEN ? `(${e.PHAMTRAMMIEN}%)` : ''}</Text>
+                        <Text style={styles.financeMeta}>
+                          Miễn {e.PHAMTRAMMIEN ? `(${e.PHAMTRAMMIEN}%)` : ''}
+                        </Text>
                         <Text style={[styles.financeMeta, { color: '#059669' }]}>
                           -{courseRegistrationService.formatMoney(e.SOTIENDUOCMIEN)}
                         </Text>
@@ -675,7 +728,9 @@ const CourseRegistrationScreen = () => {
                     ) : null}
                     <View style={styles.financeLine}>
                       <Text style={styles.financeStrong}>Phải nộp</Text>
-                      <Text style={styles.financeStrong}>{courseRegistrationService.formatMoney(e.SOTIENPHAINOP)}</Text>
+                      <Text style={[styles.financeStrong, { color: '#EA580C' }]}>
+                        {courseRegistrationService.formatMoney(e.SOTIENPHAINOP)}
+                      </Text>
                     </View>
                     {e.DACHUYENKETOAN ? <Text style={styles.financeTag}>Đã chuyển kế toán</Text> : null}
                   </View>
@@ -685,7 +740,7 @@ const CourseRegistrationScreen = () => {
               <>
                 <Text style={styles.financeSection}>Khoản còn nợ</Text>
                 {finance.debts.length === 0 ? (
-                  <Text style={styles.emptyHint}>Không có khoản nào.</Text>
+                  <Text style={styles.emptyHint}>Không có khoản nợ nào.</Text>
                 ) : (
                   finance.debts.map((e, i) => (
                     <View key={`d${i}`} style={styles.financeItem}>
@@ -695,13 +750,15 @@ const CourseRegistrationScreen = () => {
                           {courseRegistrationService.formatMoney(e.SOTIEN)}
                         </Text>
                       </View>
-                      {e.DAOTAO_THOIGIANDAOTAO ? <Text style={styles.financeMeta}>{e.DAOTAO_THOIGIANDAOTAO}</Text> : null}
+                      {e.DAOTAO_THOIGIANDAOTAO ? (
+                        <Text style={styles.financeMeta}>{e.DAOTAO_THOIGIANDAOTAO}</Text>
+                      ) : null}
                     </View>
                   ))
                 )}
                 <Text style={[styles.financeSection, { marginTop: 12 }]}>Khoản còn dư</Text>
                 {finance.surpluses.length === 0 ? (
-                  <Text style={styles.emptyHint}>Không có khoản nào.</Text>
+                  <Text style={styles.emptyHint}>Không có khoản dư nào.</Text>
                 ) : (
                   finance.surpluses.map((e, i) => (
                     <View key={`s${i}`} style={styles.financeItem}>
@@ -711,7 +768,9 @@ const CourseRegistrationScreen = () => {
                           {courseRegistrationService.formatMoney(e.SOTIEN)}
                         </Text>
                       </View>
-                      {e.DAOTAO_THOIGIANDAOTAO ? <Text style={styles.financeMeta}>{e.DAOTAO_THOIGIANDAOTAO}</Text> : null}
+                      {e.DAOTAO_THOIGIANDAOTAO ? (
+                        <Text style={styles.financeMeta}>{e.DAOTAO_THOIGIANDAOTAO}</Text>
+                      ) : null}
                     </View>
                   ))
                 )}
@@ -723,123 +782,201 @@ const CourseRegistrationScreen = () => {
     </Modal>
   );
 
-  const header = (
-    <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-          <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Đăng ký học phần</Text>
-        <View style={styles.backButton} />
-      </View>
-    </LinearGradient>
-  );
-
   if (loading) {
     return (
-      <SafeAreaView style={styles.container}>
-        {header}
+      <View style={styles.container}>
+        <StudentHeader title="Đăng ký học phần" subtitle="Đang tải kế hoạch đăng ký..." />
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+          <ActivityIndicator size="large" color="#2563EB" />
           <Text style={styles.loadingText}>Đang tải dữ liệu...</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      {header}
+    <View style={styles.container}>
+      <StudentHeader
+        title="Đăng ký học phần"
+        subtitle={
+          courseStats.all > 0
+            ? `${courseStats.registered} đã ĐK · ${courseStats.available} chưa ĐK`
+            : undefined
+        }
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+        rightDisabled={refreshing}
+      >
+        {/* Plan selector pill inside header */}
+        <TouchableOpacity
+          style={styles.headerPlanBtn}
+          onPress={() => registrationPlans.length > 0 && setShowPlanSheet(true)}
+          disabled={registrationPlans.length === 0}
+          activeOpacity={0.8}
+        >
+          <MaterialIcons name="event-note" size={16} color="#DBEAFE" />
+          <Text style={styles.headerPlanText} numberOfLines={1}>
+            {selectedPlan ? selectedPlan.TEN : 'Chưa có kế hoạch đăng ký mở'}
+          </Text>
+          {registrationPlans.length > 1 && (
+            <MaterialIcons name="keyboard-arrow-down" size={20} color="#FFFFFF" />
+          )}
+        </TouchableOpacity>
+      </StudentHeader>
 
       <ScrollView
         style={styles.content}
+        contentContainerStyle={{ paddingBottom: 32 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        {renderProgramSelector()}
-        {renderPlanSelector()}
-
-        {selectedPlan && (
-          <View style={styles.coursesContainer}>
-            {renderPlanSummary()}
-            <RegistrationSummary courses={filteredCourses} />
-
-            <View style={styles.filterSection}>
-              <View style={styles.filterHeader}>
-                <Text style={styles.sectionTitle}>Danh sách học phần</Text>
-                <TouchableOpacity style={styles.filterButton} onPress={() => setFilterModalVisible(true)}>
-                  <MaterialIcons name="filter-list" size={20} color="#3B82F6" />
-                  <Text style={styles.filterButtonText}>Bộ lọc</Text>
-                  {getActiveFilterCount() > 0 && (
-                    <View style={styles.filterBadge}>
-                      <Text style={styles.filterBadgeText}>{getActiveFilterCount()}</Text>
-                    </View>
-                  )}
+        {/* Program switcher when multi-program */}
+        {programs.length > 1 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.programRow}
+          >
+            {programs.map((p) => {
+              const active = p.ID === programId;
+              return (
+                <TouchableOpacity
+                  key={p.ID}
+                  style={[styles.programChip, active && styles.programChipActive]}
+                  onPress={() => selectProgram(p.ID)}
+                  activeOpacity={0.75}
+                >
+                  <Text style={[styles.programChipText, active && styles.programChipTextActive]}>
+                    {p.TEN}
+                  </Text>
                 </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {plansError ? (
+          <View style={styles.errorBox}>
+            <MaterialIcons name="error-outline" size={20} color="#DC2626" />
+            <Text style={styles.errorText}>{plansError}</Text>
+          </View>
+        ) : !selectedPlan ? (
+          <View style={styles.emptyCard}>
+            <MaterialIcons name="event-busy" size={48} color="#94A3B8" />
+            <Text style={styles.emptyTitle}>Hiện chưa có kế hoạch đăng ký nào đang mở</Text>
+            <Text style={styles.emptySub}>
+              Khi nhà trường mở đợt đăng ký học phần, kế hoạch sẽ tự động xuất hiện tại đây.
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.bodyPad}>
+            {renderPlanSummary()}
+
+            {/* Inline Search + Study Day Filter */}
+            <View style={styles.searchRow}>
+              <View style={styles.searchBox}>
+                <MaterialIcons name="search" size={19} color="#64748B" />
+                <TextInput
+                  style={styles.searchInput}
+                  value={filters.searchText}
+                  onChangeText={(t) => setFilters((prev) => ({ ...prev, searchText: t }))}
+                  placeholder="Tìm mã hoặc tên học phần..."
+                  placeholderTextColor="#94A3B8"
+                  returnKeyType="search"
+                />
+                {!!filters.searchText && (
+                  <TouchableOpacity
+                    onPress={() => setFilters((prev) => ({ ...prev, searchText: '' }))}
+                  >
+                    <MaterialIcons name="close" size={18} color="#94A3B8" />
+                  </TouchableOpacity>
+                )}
               </View>
 
-              {getActiveFilterCount() > 0 && (
-                <View style={styles.activeFilters}>
-                  {filters.searchText.trim() ? (
-                    <View style={styles.filterTag}>
-                      <Text style={styles.filterTagText}>"{filters.searchText}"</Text>
-                      <TouchableOpacity
-                        onPress={() => applyFilters({ ...filters, searchText: '' })}
-                        style={styles.filterTagClose}
-                      >
-                        <MaterialIcons name="close" size={14} color="#6B7280" />
-                      </TouchableOpacity>
-                    </View>
-                  ) : null}
-                  {filters.registrationMethod !== 'all' && (
-                    <View style={styles.filterTag}>
-                      <Text style={styles.filterTagText}>
-                        {filters.registrationMethod === 'registered' ? 'Đã đăng ký' : 'Chưa đăng ký'}
-                      </Text>
-                      <TouchableOpacity
-                        onPress={() => applyFilters({ ...filters, registrationMethod: 'all' })}
-                        style={styles.filterTagClose}
-                      >
-                        <MaterialIcons name="close" size={14} color="#6B7280" />
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                  {filters.studyDays.length > 0 && (
-                    <View style={styles.filterTag}>
-                      <Text style={styles.filterTagText}>
-                        Thứ: {filters.studyDays.map((d) => (d === 8 ? 'CN' : `T${d}`)).join(', ')}
-                      </Text>
-                      <TouchableOpacity
-                        onPress={() => applyFilters({ ...filters, studyDays: [] })}
-                        style={styles.filterTagClose}
-                      >
-                        <MaterialIcons name="close" size={14} color="#6B7280" />
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                </View>
-              )}
+              <TouchableOpacity
+                style={[
+                  styles.filterIconBtn,
+                  filters.studyDays.length > 0 && styles.filterIconBtnActive,
+                ]}
+                onPress={() => setFilterModalVisible(true)}
+                activeOpacity={0.75}
+              >
+                <MaterialIcons
+                  name="tune"
+                  size={19}
+                  color={filters.studyDays.length > 0 ? '#FFFFFF' : '#1E3A8A'}
+                />
+                {filters.studyDays.length > 0 && (
+                  <Text style={styles.filterIconCount}>{filters.studyDays.length}</Text>
+                )}
+              </TouchableOpacity>
             </View>
 
+            {/* Quick Status Filter Chips */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsRow}
+            >
+              {(
+                [
+                  { key: 'all', label: `Tất cả (${courseStats.all})` },
+                  { key: 'available', label: `Chưa ĐK (${courseStats.available})` },
+                  { key: 'registered', label: `Đã ĐK (${courseStats.registered})` },
+                ] as const
+              ).map((c) => {
+                const active = filters.registrationMethod === c.key;
+                return (
+                  <TouchableOpacity
+                    key={c.key}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                    onPress={() =>
+                      setFilters((prev) => ({ ...prev, registrationMethod: c.key }))
+                    }
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                      {c.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+
+              {filters.studyDays.length > 0 && (
+                <TouchableOpacity
+                  style={styles.dayActiveChip}
+                  onPress={() => setFilters((prev) => ({ ...prev, studyDays: [] }))}
+                >
+                  <Text style={styles.dayActiveChipText}>
+                    Thứ: {filters.studyDays.map((d) => (d === 8 ? 'CN' : `T${d}`)).join(', ')} ×
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </ScrollView>
+
+            {/* Courses List */}
             {coursesError ? (
-              <View style={styles.inlineError}>
-                <MaterialIcons name="error-outline" size={18} color="#DC2626" />
-                <Text style={styles.inlineErrorText}>{coursesError}</Text>
+              <View style={styles.errorBox}>
+                <MaterialIcons name="error-outline" size={20} color="#DC2626" />
+                <Text style={styles.errorText}>{coursesError}</Text>
               </View>
             ) : filteredCourses.length === 0 ? (
-              <View style={styles.emptyContainer}>
-                <MaterialIcons name="school" size={48} color="#9CA3AF" />
-                <Text style={styles.emptyText}>
-                  {getActiveFilterCount() > 0
+              <View style={styles.emptyCard}>
+                <MaterialIcons name="school" size={46} color="#94A3B8" />
+                <Text style={styles.emptyTitle}>
+                  {filters.searchText || filters.registrationMethod !== 'all'
                     ? 'Không tìm thấy học phần phù hợp'
                     : 'Kế hoạch này chưa có học phần để đăng ký'}
                 </Text>
-                {getActiveFilterCount() > 0 && (
+                {(filters.searchText || filters.registrationMethod !== 'all' || filters.studyDays.length > 0) && (
                   <TouchableOpacity
-                    style={styles.clearFiltersButton}
-                    onPress={() => applyFilters({ studyDays: [], registrationMethod: 'all', searchText: '' })}
+                    style={styles.resetBtn}
+                    onPress={() =>
+                      setFilters({ studyDays: [], registrationMethod: 'all', searchText: '' })
+                    }
                   >
-                    <Text style={styles.clearFiltersText}>Xóa bộ lọc</Text>
+                    <Text style={styles.resetBtnText}>Xóa bộ lọc</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -850,440 +987,398 @@ const CourseRegistrationScreen = () => {
         )}
       </ScrollView>
 
+      {/* Plan Picker Bottom Sheet */}
+      <Modal
+        visible={showPlanSheet}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowPlanSheet(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={{ flex: 1, width: '100%' }} onPress={() => setShowPlanSheet(false)} />
+          <View style={styles.modalSheet}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Chọn kế hoạch đăng ký</Text>
+              <TouchableOpacity style={styles.closeBtn} onPress={() => setShowPlanSheet(false)}>
+                <MaterialIcons name="close" size={19} color="#475569" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 380 }}>
+              {registrationPlans.map((plan) => {
+                const active = selectedPlan?.ID === plan.ID;
+                return (
+                  <TouchableOpacity
+                    key={plan.ID}
+                    style={[styles.planOption, active && styles.planOptionActive]}
+                    onPress={() => selectPlan(plan)}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.planOptionTitle, active && { color: '#1D4ED8' }]}>
+                        {plan.TEN}
+                      </Text>
+                      <Text style={styles.planOptionMeta}>{planWindow(plan)}</Text>
+                    </View>
+                    {active && <MaterialIcons name="check-circle" size={20} color="#1D4ED8" />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       <CourseFilterModal
         visible={filterModalVisible}
         onClose={() => setFilterModalVisible(false)}
-        onApplyFilter={applyFilters}
+        onApplyFilter={setFilters}
         availableInstructors={NO_INSTRUCTORS}
         availableStudyDays={ALL_STUDY_DAYS}
         currentFilters={filters}
       />
       {renderFinanceModal()}
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F3F4F6',
-  },
-  gradient: {
-    paddingBottom: 20,
-  },
-  header: {
+const baseStyles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  loadingText: { marginTop: 12, fontSize: 15, color: '#64748B' },
+  content: { flex: 1 },
+
+  headerPlanBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 16,
-  },
-  backButton: {
-    padding: 8,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#6B7280',
-  },
-  content: {
-    flex: 1,
-  },
-  planSelector: {
-    padding: 16,
-    backgroundColor: '#FFFFFF',
-    marginBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 12,
-  },
-  planCard: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: 'rgba(255,255,255,0.16)',
     borderRadius: 12,
-    padding: 16,
-    marginRight: 12,
-    minWidth: 200,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  selectedPlanCard: {
-    backgroundColor: '#EBF4FF',
-    borderColor: '#3B82F6',
-  },
-  planTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#374151',
-    marginBottom: 4,
-  },
-  selectedPlanTitle: {
-    color: '#1E40AF',
-  },
-  planDate: {
-    fontSize: 14,
-    color: '#6B7280',
-  },
-  selectedPlanDate: {
-    color: '#3B82F6',
-  },
-  coursesContainer: {
-    padding: 16,
-  },
-  courseCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    marginBottom: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  courseHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-  },
-  courseInfo: {
-    flex: 1,
-  },
-  courseCodeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  courseCode: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#3B82F6',
-    backgroundColor: '#EBF4FF',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    marginRight: 8,
-  },
-  registeredBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#D1FAE5',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  registeredText: {
-    fontSize: 12,
-    color: '#10B981',
-    marginLeft: 4,
-    fontWeight: '500',
-  },
-  courseName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 4,
-  },
-  courseCredits: {
-    fontSize: 14,
-    color: '#6B7280',
-  },
-  courseDetails: {
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
-  },
-  detailSection: {
-    marginBottom: 16,
-  },
-  detailTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#374151',
-    marginBottom: 8,
-  },
-  detailText: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginBottom: 4,
-  },
-  classCard: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 8,
-  },
-  classHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  className: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#111827',
-    flex: 1,
-  },
-  classCode: {
-    fontSize: 12,
-    color: '#6B7280',
-    backgroundColor: '#E5E7EB',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  classInfo: {
-    marginBottom: 12,
-  },
-  classDetail: {
-    fontSize: 13,
-    color: '#6B7280',
-    marginBottom: 2,
-  },
-  registerButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#10B981',
-    borderRadius: 8,
-    paddingVertical: 8,
     paddingHorizontal: 12,
-  },
-  disabledButton: {
-    backgroundColor: '#9CA3AF',
-  },
-  registerButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    marginLeft: 4,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 48,
-  },
-  emptyText: {
-    fontSize: 16,
-    color: '#9CA3AF',
-    marginTop: 12,
-  },
-  classActions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  viewDetailButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    backgroundColor: '#EBF4FF',
-    borderRadius: 6,
-  },
-  viewDetailText: {
-    fontSize: 12,
-    color: '#3B82F6',
-    marginLeft: 4,
-    fontWeight: '500',
-  },
-  quickRegisterButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    backgroundColor: '#10B981',
-    borderRadius: 6,
-  },
-  quickRegisterText: {
-    fontSize: 12,
-    color: '#FFFFFF',
-    marginLeft: 4,
-    fontWeight: '500',
-  },
-  filterSection: {
-    marginBottom: 16,
-  },
-  filterHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  filterButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: '#EBF4FF',
-    borderRadius: 8,
+    paddingVertical: 9,
     borderWidth: 1,
-    borderColor: '#3B82F6',
-  },
-  filterButtonText: {
-    fontSize: 14,
-    color: '#3B82F6',
-    fontWeight: '500',
-    marginLeft: 4,
-  },
-  filterBadge: {
-    backgroundColor: '#EF4444',
-    borderRadius: 10,
-    width: 20,
-    height: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  filterBadgeText: {
-    fontSize: 12,
-    color: '#FFFFFF',
-    fontWeight: '600',
-  },
-  activeFilters: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    borderColor: 'rgba(255,255,255,0.22)',
     gap: 8,
   },
-  filterTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F3F4F6',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  filterTagText: {
-    fontSize: 12,
-    color: '#374151',
-    marginRight: 4,
-  },
-  filterTagClose: {
-    padding: 2,
-  },
-  clearFiltersButton: {
-    marginTop: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    backgroundColor: '#3B82F6',
-    borderRadius: 8,
-  },
-  clearFiltersText: {
-    fontSize: 14,
-    color: '#FFFFFF',
-    fontWeight: '500',
-  },
-  classCardRegistered: { borderColor: '#A7F3D0', backgroundColor: '#F0FDF4' },
-  groupButton: { backgroundColor: '#EA580C' },
-  registeredDoneButton: { backgroundColor: '#10B981', opacity: 0.85 },
-  emptyMini: { alignItems: 'center', paddingVertical: 20, gap: 6 },
-  emptyHint: { fontSize: 13, color: '#6B7280', textAlign: 'center' },
-  inlineError: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FEF2F2',
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 12,
-  },
-  inlineErrorText: { flex: 1, color: '#991B1B', fontSize: 13 },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  headerPlanText: { flex: 1, fontSize: 13.5, fontWeight: '700', color: '#FFFFFF' },
+
+  programRow: { paddingHorizontal: 14, paddingTop: 12, gap: 8 },
   programChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 16,
+    paddingVertical: 7,
+    borderRadius: 99,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
-    backgroundColor: '#EFF6FF',
+    borderColor: '#E2E8F0',
   },
-  programChipActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  programChipText: { fontSize: 13, color: '#1E40AF' },
-  programChipTextActive: { color: '#FFFFFF', fontWeight: '600' },
-  planCode: { fontSize: 12, color: '#6B7280', marginBottom: 2 },
-  planWithdraw: { fontSize: 12, color: '#EA580C', marginTop: 4 },
+  programChipActive: { backgroundColor: '#1E3A8A', borderColor: '#1E3A8A' },
+  programChipText: { fontSize: 12.5, fontWeight: '600', color: '#475569' },
+  programChipTextActive: { color: '#FFFFFF', fontWeight: '700' },
+
+  bodyPad: { paddingHorizontal: 14, paddingTop: 12 },
+
   summaryCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 14,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
-  creditRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  creditTile: {
-    flex: 1,
-    alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 10,
-    paddingVertical: 10,
-  },
-  creditValue: { fontSize: 18, fontWeight: '700', color: '#111827' },
-  creditAccent: { color: '#2563EB' },
-  creditLabel: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  moneyRow: {
+  planMetaStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9,
+    marginBottom: 10,
   },
-  moneyLabel: { flex: 1, fontSize: 14, color: '#374151' },
-  moneyValue: { fontSize: 14, fontWeight: '700' },
-  registeredButton: {
+  planMetaText: { fontSize: 12, fontWeight: '600', color: '#1E3A8A', flex: 1 },
+  withdrawNote: { fontSize: 11.5, color: '#D97706', fontWeight: '600', marginBottom: 8 },
+  creditTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  creditMainLabel: { fontSize: 11.5, fontWeight: '600', color: '#64748B' },
+  creditBig: { fontSize: 24, fontWeight: '800', color: '#1E3A8A' },
+  creditLimit: { fontSize: 12, color: '#64748B', fontWeight: '600' },
+  resultShortcutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#1E3A8A',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 11,
+  },
+  resultShortcutText: { fontSize: 12.5, fontWeight: '700', color: '#FFFFFF' },
+  creditTrack: {
+    height: 6,
+    borderRadius: 99,
+    backgroundColor: '#E2E8F0',
+    overflow: 'hidden',
+    marginTop: 10,
+  },
+  creditFill: { height: '100%', borderRadius: 99 },
+  financeRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  financePill: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 11,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 3,
+  },
+  financePillOrange: { backgroundColor: '#FFF7ED', borderColor: '#FFEDD5' },
+  financePillLabel: { fontSize: 11, color: '#64748B', fontWeight: '600' },
+  financePillVal: { fontSize: 13.5, fontWeight: '800' },
+
+  // Search & Filters
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  searchBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    height: 42,
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 14, color: '#0F172A', paddingVertical: 0 },
+  filterIconBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    marginTop: 8,
-    paddingVertical: 12,
-    borderRadius: 10,
+    minWidth: 42,
+    height: 42,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  filterIconBtnActive: { backgroundColor: '#1E3A8A', borderColor: '#1E3A8A' },
+  filterIconCount: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  chipsRow: { flexDirection: 'row', gap: 6, paddingBottom: 10 },
+  filterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+  },
+  filterChipActive: { backgroundColor: '#1E3A8A' },
+  filterChipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  filterChipTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  dayActiveChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
     backgroundColor: '#DBEAFE',
   },
-  registeredButtonText: { fontSize: 14, fontWeight: '600', color: '#1E40AF' },
-  countBadge: {
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    paddingHorizontal: 6,
-    backgroundColor: '#1E40AF',
+  dayActiveChipText: { fontSize: 12, fontWeight: '700', color: '#1D4ED8' },
+
+  // Course Card
+  courseCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 15,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  courseCardRegistered: { borderColor: '#BBF7D0', backgroundColor: '#FAFFFC' },
+  courseCardExpanded: { borderColor: '#93C5FD' },
+  courseHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    gap: 10,
+  },
+  courseTcBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  countBadgeText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  courseTcBoxDone: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+  courseTcNum: { fontSize: 15, fontWeight: '800', color: '#1D4ED8', lineHeight: 17 },
+  courseTcLbl: { fontSize: 9.5, fontWeight: '700', color: '#1D4ED8' },
+  courseName: { fontSize: 14.5, fontWeight: '700', color: '#0F172A', lineHeight: 19 },
+  courseMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  courseCode: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
+  regBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  regBadgeText: { fontSize: 11, fontWeight: '700', color: '#059669' },
+  tapHint: { fontSize: 11.5, color: '#94A3B8' },
+
+  courseBody: {
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    backgroundColor: '#F8FAFC',
+    padding: 10,
+  },
+  loadingMini: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    gap: 8,
+  },
+  loadingMiniText: { fontSize: 13, color: '#64748B' },
+  classesList: { gap: 8 },
+  classesCountTitle: { fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 2 },
+
+  // Class Card
+  classCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  classCardFull: { borderColor: '#FECACA', backgroundColor: '#FFFDFD' },
+  classTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 8 },
+  className: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
+  classCode: { fontSize: 11.5, fontWeight: '600', color: '#2563EB', marginTop: 2 },
+  feeChip: {
+    backgroundColor: '#FFF7ED',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  feeChipText: { fontSize: 12, fontWeight: '800', color: '#C2410C' },
+
+  slotRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  slotTrack: {
+    flex: 1,
+    height: 5,
+    borderRadius: 99,
+    backgroundColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  slotFill: { height: '100%', borderRadius: 99 },
+  slotText: { fontSize: 11.5, fontWeight: '700' },
+
+  classMetaWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  classChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 7,
+    maxWidth: '100%',
+  },
+  classChipText: { fontSize: 11.5, color: '#475569', flexShrink: 1 },
+
+  classActions: { flexDirection: 'row', gap: 8 },
+  detailBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 9,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  detailBtnText: { fontSize: 12.5, fontWeight: '700', color: '#1D4ED8' },
+  registerBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 9,
+    backgroundColor: '#059669',
+  },
+  registerBtnGroup: { backgroundColor: '#EA580C' },
+  registerBtnDone: { backgroundColor: '#10B981', opacity: 0.7 },
+  registerBtnDisabled: { backgroundColor: '#94A3B8' },
+  registerBtnText: { fontSize: 12.5, fontWeight: '700', color: '#FFFFFF' },
+
+  // Error & Empty
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 12,
+    margin: 14,
+    borderRadius: 12,
+    gap: 8,
+  },
+  errorText: { color: '#991B1B', flex: 1, fontSize: 13 },
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 28,
+    marginHorizontal: 14,
+    marginTop: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 6,
+  },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: '#334155', textAlign: 'center', marginTop: 4 },
+  emptySub: { fontSize: 13, color: '#64748B', textAlign: 'center', lineHeight: 19 },
+  emptyHint: { fontSize: 13, color: '#64748B', textAlign: 'center', paddingVertical: 14 },
+  resetBtn: {
+    marginTop: 8,
+    backgroundColor: '#1E3A8A',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  resetBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+
+  // Modals
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'flex-end' },
   modalSheet: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
-    maxHeight: '85%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 24,
+    maxHeight: '80%',
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 10,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1291,19 +1386,54 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 12,
   },
-  modalTitle: { flex: 1, fontSize: 16, fontWeight: '700', color: '#111827' },
-  financeSection: { fontSize: 14, fontWeight: '700', color: '#111827', marginBottom: 8 },
-  financeItem: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: 10,
-    padding: 10,
-    marginBottom: 8,
+  modalTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  financeTitle: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  financeMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  financeStrong: { fontSize: 13, fontWeight: '700', color: '#111827', marginTop: 2 },
-  financeLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  financeTag: { fontSize: 12, color: '#059669', marginTop: 4, fontWeight: '600' },
+  planOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 8,
+    gap: 10,
+  },
+  planOptionActive: { backgroundColor: '#EFF6FF', borderColor: '#3B82F6' },
+  planOptionTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
+  planOptionMeta: { fontSize: 12, color: '#64748B', marginTop: 2 },
+
+  financeSection: { fontSize: 13.5, fontWeight: '700', color: '#1E3A8A', marginBottom: 6 },
+  financeItem: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  financeTitle: { fontSize: 13.5, fontWeight: '700', color: '#0F172A' },
+  financeMeta: { fontSize: 12, color: '#64748B', marginTop: 2 },
+  financeLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
+  financeStrong: { fontSize: 13, fontWeight: '800', color: '#0F172A' },
+  financeTag: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#059669',
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
 });
 
 export default CourseRegistrationScreen;

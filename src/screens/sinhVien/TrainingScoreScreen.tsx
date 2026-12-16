@@ -5,17 +5,23 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  RefreshControl,
+  StatusBar,
+  Text,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation, NavigationProp, ParamListBase } from '@react-navigation/native';
-import { Text } from 'react-native';
+import StudentHeader from '../../components/StudentHeader';
 import trainingScoreService, { KeHoachItem } from '../../services/sinhVien/trainingScoreService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const TrainingScoreScreen = () => {
+  useTheme();
   const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [keHoachList, setKeHoachList] = useState<KeHoachItem[]>([]);
   const [loadError, setLoadError] = useState('');
 
@@ -23,9 +29,10 @@ const TrainingScoreScreen = () => {
     loadData();
   }, []);
 
-  const loadData = async () => {
+  const loadData = async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
       setLoadError('');
       const keHoach = await trainingScoreService.getKeHoachList();
       setKeHoachList(keHoach);
@@ -38,43 +45,39 @@ const TrainingScoreScreen = () => {
       );
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container}>
-        <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-          <View style={styles.header}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-              <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>Điểm rèn luyện</Text>
-            <View style={styles.backButton} />
-          </View>
-        </LinearGradient>
+      <View style={styles.container}>
+        <StudentHeader title="Điểm rèn luyện" subtitle="Đang tải kế hoạch..." />
 
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+          <ActivityIndicator size="large" color="#1E40AF" />
           <Text style={styles.loadingText}>Đang tải dữ liệu...</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Điểm rèn luyện</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Điểm rèn luyện"
+        subtitle={keHoachList.length > 0 ? `${keHoachList.length} kế hoạch đánh giá` : undefined}
+        rightIcon="refresh"
+        onRightPress={() => loadData(true)}
+        rightDisabled={refreshing}
+      />
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.content}
+        contentContainerStyle={{ paddingBottom: 28 }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadData(true)} />}
+      >
         {/* Status Card */}
         <View style={styles.statusCard}>
           <View style={styles.statusIconContainer}>
@@ -88,8 +91,22 @@ const TrainingScoreScreen = () => {
             {loadError ? 'Không tải được kế hoạch' : 'Tự đánh giá điểm rèn luyện'}
           </Text>
           <Text style={styles.statusSubtitle}>
-            {loadError || 'Chọn kế hoạch để xem phiếu, tự đánh giá và lưu điểm.'}
+            {loadError || 'Chọn kế hoạch để xem phiếu, tự đánh giá, nộp minh chứng và lưu điểm.'}
           </Text>
+          {!!loadError && (
+            <TouchableOpacity
+              onPress={() => loadData()}
+              style={{
+                marginTop: 12,
+                backgroundColor: '#1E40AF',
+                paddingHorizontal: 18,
+                paddingVertical: 8,
+                borderRadius: 8,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>Thử lại</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Ke Hoach List */}
@@ -173,25 +190,24 @@ const TrainingScoreScreen = () => {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
   gradient: {
-    paddingBottom: 20,
+    paddingBottom: 6,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 16,
+    paddingVertical: 12,
   },
   backButton: {
     padding: 8,
@@ -361,6 +377,6 @@ const styles = StyleSheet.create({
     color: '#374151',
     lineHeight: 20,
   },
-});
+}));
 
 export default TrainingScoreScreen;

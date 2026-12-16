@@ -17,6 +17,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { scheduleService, StudentInfo } from '../services/sinhVien/scheduleService';
 import CustomAlert from './CustomAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useTheme, createAdaptiveStyleSheet } from '../contexts/ThemeContext';
 
 const { width } = Dimensions.get('window');
 const SESSION_TOTAL_MS = 24 * 60 * 60 * 1000; // 24h
@@ -27,6 +28,7 @@ interface ProfileModalProps {
 }
 
 const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) => {
+  useTheme();
   const { user, logout } = useAuth();
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [remainingSession, setRemainingSession] = useState<string | null>(null);
@@ -357,7 +359,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.6)',
@@ -637,6 +639,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
   },
-});
+}));
 
 export default ProfileModal;

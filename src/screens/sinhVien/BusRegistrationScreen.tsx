@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Modal,
   Alert,
@@ -12,10 +13,8 @@ import {
   TextInput,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import * as ImagePicker from 'expo-image-picker';
 import busService, {
   DangKyCaNhanXeBus,
@@ -24,14 +23,14 @@ import busService, {
   TuyenXe,
 } from '../../services/sinhVien/busService';
 import { errorText, uploadImage } from '../../services/sinhVien/utilityMhClient';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 type FormState = { dienThoai: string; diaChi: string; anhCaNhan: string };
 const EMPTY_FORM: FormState = { dienThoai: '', diaChi: '', anhCaNhan: '' };
 
 /** Đăng ký xe bus (web /congsinhvien/xebus) */
 const BusRegistrationScreen = () => {
-  const navigation = useNavigation();
-
+  useTheme();
   const [keHoachList, setKeHoachList] = useState<KeHoachXeBus[]>([]);
   const [keHoachId, setKeHoachId] = useState('');
   const [loadingKH, setLoadingKH] = useState(true);
@@ -263,16 +262,12 @@ const BusRegistrationScreen = () => {
   const busy = !!saving || uploading;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký xe bus</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Đăng ký xe bus"
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+      />
 
       <ScrollView
         style={styles.body}
@@ -397,6 +392,7 @@ const BusRegistrationScreen = () => {
                     value={form.dienThoai}
                     onChangeText={(t) => setForm((f) => ({ ...f, dienThoai: t }))}
                     placeholder="Nhập số điện thoại"
+                placeholderTextColor="#94A3B8"
                     keyboardType="phone-pad"
                     editable={!busy}
                   />
@@ -406,6 +402,7 @@ const BusRegistrationScreen = () => {
                     value={form.diaChi}
                     onChangeText={(t) => setForm((f) => ({ ...f, diaChi: t }))}
                     placeholder="VD: Phòng CTSV — nhà A1"
+                placeholderTextColor="#94A3B8"
                     editable={!busy}
                   />
                 </View>
@@ -467,7 +464,8 @@ const BusRegistrationScreen = () => {
       </ScrollView>
 
       <Modal visible={showPicker} transparent animationType="fade" onRequestClose={() => setShowPicker(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowPicker(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowPicker(false)} />
           <View style={styles.modalBox}>
             <Text style={styles.modalTitle}>Chọn kế hoạch xe bus</Text>
             <ScrollView style={{ maxHeight: 400 }}>
@@ -488,14 +486,14 @@ const BusRegistrationScreen = () => {
               ))}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -643,6 +641,6 @@ const styles = StyleSheet.create({
   },
   modalItemActive: { backgroundColor: '#EFF6FF' },
   modalItemText: { flex: 1, fontSize: 14, color: '#374151' },
-});
+}));
 
 export default BusRegistrationScreen;

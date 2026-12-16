@@ -9,10 +9,12 @@ import {
 import { Text } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { gradeService, DiemRenLuyenResponse, DiemRenLuyen } from '../../services/sinhVien/gradeService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 type SectionType = 'ky' | 'nam' | 'toankhoa';
 
 const TrainingScores = () => {
+  useTheme();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<DiemRenLuyenResponse | null>(null);
   const [activeSection, setActiveSection] = useState<SectionType>('ky');
@@ -213,7 +215,7 @@ const TrainingScores = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
   },
@@ -366,6 +368,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#E5E7EB',
     marginHorizontal: 16,
   },
-});
+}));
 
 export default TrainingScores;

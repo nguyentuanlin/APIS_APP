@@ -19,6 +19,7 @@ const ROUTE_TO_SCREEN: Readonly<Record<string, string>> = {
   'hoctap/diemhoc': 'GradeLookup',
   'hoctap/diemrenluyen': 'TrainingScore',
   'hoctap/chuontrinhhoc': 'Curriculum',
+  'hoctap/chuongtrinhhoc': 'Curriculum',
   'hoctap/phuckhao': 'Appeal',
   'hoctap/congnhandiem': 'GradeRecognition',
   'hoctap/hoantotnghiep': 'GraduationApplication',

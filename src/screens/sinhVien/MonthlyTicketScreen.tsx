@@ -5,16 +5,15 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Modal,
   Alert,
   TextInput,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import monthlyTicketService, {
   KeHoachVeThang,
   LoaiVeChuaDK,
@@ -22,14 +21,14 @@ import monthlyTicketService, {
   LoaiXe,
 } from '../../services/sinhVien/monthlyTicketService';
 import { errorText, formatMoney } from '../../services/sinhVien/utilityMhClient';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 type Draft = { bienSo: string; loaiXeId: string };
 type PickerState = { kind: 'keHoach' } | { kind: 'loaiXe'; loaiVeId: string } | null;
 
 /** Đăng ký vé xe tháng (web /congsinhvien/xebus/vethang) */
 const MonthlyTicketScreen = () => {
-  const navigation = useNavigation();
-
+  useTheme();
   const [keHoachList, setKeHoachList] = useState<KeHoachVeThang[]>([]);
   const [loaiXeList, setLoaiXeList] = useState<LoaiXe[]>([]);
   const [keHoachId, setKeHoachId] = useState('');
@@ -203,16 +202,12 @@ const MonthlyTicketScreen = () => {
   const loaiXeTen = (id: string) => loaiXeList.find((x) => x.id === id)?.ten ?? '';
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký vé xe tháng</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Đăng ký vé xe tháng"
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+      />
 
       <ScrollView
         style={styles.body}
@@ -312,6 +307,7 @@ const MonthlyTicketScreen = () => {
                         value={d.bienSo}
                         onChangeText={(t) => editDraft(r.loaiVeId, { bienSo: t })}
                         placeholder="Biển số, VD: 29A-12345"
+                            placeholderTextColor="#94A3B8"
                         autoCapitalize="characters"
                         editable={!busy}
                       />
@@ -390,7 +386,8 @@ const MonthlyTicketScreen = () => {
       </ScrollView>
 
       <Modal visible={!!picker} transparent animationType="fade" onRequestClose={() => setPicker(null)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setPicker(null)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPicker(null)} />
           <View style={styles.modalBox}>
             <Text style={styles.modalTitle}>{picker?.kind === 'loaiXe' ? 'Chọn loại xe' : 'Chọn kế hoạch vé tháng'}</Text>
             <ScrollView style={{ maxHeight: 400 }}>
@@ -421,14 +418,14 @@ const MonthlyTicketScreen = () => {
               })}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -522,6 +519,6 @@ const styles = StyleSheet.create({
   },
   modalItemActive: { backgroundColor: '#EFF6FF' },
   modalItemText: { flex: 1, fontSize: 14, color: '#374151' },
-});
+}));
 
 export default MonthlyTicketScreen;

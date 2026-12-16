@@ -23,6 +23,7 @@ import {
   TouchableOpacity,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, WebViewNavigation } from 'react-native-webview';
 import { googleSSOService, GoogleUserInfo } from '../services/chung/googleSSOService';
 import { GOOGLE_SSO_CONFIG, validateGoogleConfig } from '../config/googleSSOConfig';
@@ -61,9 +62,35 @@ const QLDT_LOGOUT_URL = 'https://qldt.eaut.edu.vn/congthongtin/Logout.aspx';
 //   - tokenJWT từ edu.system.tokenJWT (set bởi Config.js của portal)
 //   - hoặc AXYZCLRVN() — server render trực tiếp token vào <script> portal (xem index.aspx:504)
 //   - fallback: regex scan HTML cho JWT pattern (xxx.yyy.zzz)
+const ALLOWED_GOOGLE_HOSTS = [
+  'qldt.eaut.edu.vn',
+  'accounts.google.com',
+  'accounts.youtube.com',
+  'myaccount.google.com',
+  'www.google.com',
+  'google.com',
+  'gstatic.com',
+  'googleusercontent.com',
+  'googleapis.com',
+];
+
+const isTrustedGoogleSsoUrl = (rawUrl: string): boolean => {
+  if (!rawUrl || rawUrl === 'about:blank') return true;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_GOOGLE_HOSTS.some((d) => host === d || host.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+};
+
 const INJECTED_USER_PROBE = `
 (function() {
   try {
+    // Chỉ cho phép chạy script đọc phiên trên đúng tên miền cổng đào tạo trường
+    if (!/^qldt\\.eaut\\.edu\\.vn$/i.test(window.location.hostname || '')) return;
     var send = function(payload) {
       try { window.ReactNativeWebView.postMessage(JSON.stringify(payload)); } catch (e) {}
     };
@@ -292,25 +319,19 @@ export const GoogleSSOWebView: React.FC<GoogleSSOWebViewProps> = ({
 
   const handleMessage = (event: any) => {
     try {
+      const originUrl = String(event?.nativeEvent?.url || '');
+      if (originUrl && !/^https:\/\/qldt\.eaut\.edu\.vn(\/|$)/i.test(originUrl)) {
+        return;
+      }
       const data = JSON.parse(event.nativeEvent.data);
       if (data.type === 'user') {
         if (data.name) userInfoRef.current.name = data.name;
         if (data.email) userInfoRef.current.email = data.email;
         if (data.token) userInfoRef.current.token = data.token;
-        console.log('📨 user probe:', {
-          name: data.name,
-          email: data.email,
-          token: data.token ? `[${String(data.token).substring(0, 16)}...]` : '',
-          source: data.source,
-        });
         // Có token → kết thúc ngay (token là thứ quan trọng nhất)
         if (portalReachedRef.current && data.token) {
           finishSuccess();
           return;
-        }
-        // Có name/email → đợi token thêm chút (timeout vẫn fire), nhưng có thì kết thúc
-        if (portalReachedRef.current && (data.name || data.email) && !userInfoRef.current.token) {
-          // Không finish ngay, đợi token; timeout 2.5s sẽ tự fire nếu không có token
         }
       }
     } catch {
@@ -327,7 +348,7 @@ export const GoogleSSOWebView: React.FC<GoogleSSOWebViewProps> = ({
       presentationStyle="pageSheet"
       onRequestClose={onCancel}
     >
-      <View style={styles.container}>
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Đăng nhập Google</Text>
           <TouchableOpacity onPress={onCancel} style={styles.closeButton}>
@@ -367,8 +388,10 @@ export const GoogleSSOWebView: React.FC<GoogleSSOWebViewProps> = ({
             domStorageEnabled
             thirdPartyCookiesEnabled
             sharedCookiesEnabled
+            mixedContentMode="never"
             startInLoadingState
-            originWhitelist={['*']}
+            originWhitelist={['https://*']}
+            onShouldStartLoadWithRequest={(req) => isTrustedGoogleSsoUrl(req.url)}
             renderLoading={() => (
               <View style={styles.loadingContainer}>
                 <ActivityIndicator size="large" color="#DB4437" />
@@ -382,7 +405,7 @@ export const GoogleSSOWebView: React.FC<GoogleSSOWebViewProps> = ({
             <Text style={styles.loadingText}>{status}</Text>
           </View>
         )}
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 };

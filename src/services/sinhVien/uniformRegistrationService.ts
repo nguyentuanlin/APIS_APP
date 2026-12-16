@@ -160,7 +160,7 @@ class UniformRegistrationService {
         strQLSV_NguoiHoc_Id: userId,
         strTaiChinh_CacKhoanThu_Id: args.khoanThuId,
         dSoLuong: args.soLuong,
-        dDonGia: Number(mh.donGia) || 0,
+        dDonGia: moneyOf(mh.donGia) || 0,
         strGhiChu: '',
         strNguoiThucHien_Id: userId,
         strHanhDong_Code: '',

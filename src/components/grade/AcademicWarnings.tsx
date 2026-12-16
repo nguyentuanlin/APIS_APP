@@ -8,8 +8,10 @@ import {
 import { Text } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { gradeService, CanhBaoHocVu } from '../../services/sinhVien/gradeService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const AcademicWarnings = () => {
+  useTheme();
   const [loading, setLoading] = useState(true);
   const [warnings, setWarnings] = useState<CanhBaoHocVu[]>([]);
 
@@ -132,7 +134,7 @@ const AcademicWarnings = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
   },
@@ -272,6 +274,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#9CA3AF',
   },
-});
+}));
 
 export default AcademicWarnings;

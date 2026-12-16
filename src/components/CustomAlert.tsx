@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useTheme, createAdaptiveStyleSheet } from '../contexts/ThemeContext';
 
 const { width } = Dimensions.get('window');
 
@@ -33,6 +34,7 @@ const CustomAlert: React.FC<CustomAlertProps> = ({
   onCancel,
   type = 'danger',
 }) => {
+  useTheme();
   const getIconConfig = () => {
     switch (type) {
       case 'danger':
@@ -122,7 +124,7 @@ const CustomAlert: React.FC<CustomAlertProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
@@ -214,6 +216,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#FFFFFF',
   },
-});
+}));
 
 export default CustomAlert;

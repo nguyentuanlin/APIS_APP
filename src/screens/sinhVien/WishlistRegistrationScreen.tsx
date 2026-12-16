@@ -5,21 +5,22 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Modal,
   FlatList,
   Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
+import { useRoute, RouteProp } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import nguyenVongService, {
   KeHoachNguyenVong,
   KieuHocItem,
   NguyenVongItem,
 } from '../../services/sinhVien/nguyenVongService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const COLS = {
   stt: 50,
@@ -43,7 +44,7 @@ type DropdownKind = 'kehoach' | 'kieuhoc' | null;
 export type WishlistRegistrationParams = { viewOnly?: boolean } | undefined;
 
 const WishlistRegistrationScreen = () => {
-  const navigation = useNavigation();
+  useTheme();
   const route = useRoute<RouteProp<{ WishlistRegistration: WishlistRegistrationParams }, 'WishlistRegistration'>>();
   const viewOnly = route.params?.viewOnly === true;
 
@@ -283,18 +284,12 @@ const WishlistRegistrationScreen = () => {
   );
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {viewOnly ? 'Kết quả đăng ký nguyện vọng' : 'Đăng ký nguyện vọng'}
-          </Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title={viewOnly ? 'Kết quả đăng ký nguyện vọng' : 'Đăng ký nguyện vọng'}
+        rightIcon="refresh"
+        onRightPress={loadTables}
+      />
 
       <ScrollView style={styles.body}>
         {/* Thông tin sinh viên */}
@@ -410,11 +405,8 @@ const WishlistRegistrationScreen = () => {
         animationType="fade"
         onRequestClose={() => setDropdown(null)}
       >
-        <TouchableOpacity
-          style={styles.modalBackdrop}
-          activeOpacity={1}
-          onPress={() => setDropdown(null)}
-        >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setDropdown(null)} />
           <View style={styles.modalSheet}>
             <Text style={styles.modalTitle}>
               {dropdown === 'kehoach' ? 'Chọn kế hoạch' : 'Chọn kiểu học'}
@@ -435,14 +427,14 @@ const WishlistRegistrationScreen = () => {
               }
             />
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   gradient: {},
   header: {
     flexDirection: 'row',
@@ -533,6 +525,6 @@ const styles = StyleSheet.create({
   modalItem: { paddingVertical: 12, paddingHorizontal: 4 },
   modalItemText: { fontSize: 14, color: '#111827' },
   modalSeparator: { height: 1, backgroundColor: '#E5E7EB' },
-});
+}));
 
 export default WishlistRegistrationScreen;

@@ -1,33 +1,57 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useState, useMemo } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { gradeService, KhoiKienThucResponse } from '../../services/sinhVien/gradeService';
+import { useAdaptiveStyles } from '../../contexts/ThemeContext';
 
 interface KnowledgeBlocksProps {
   khoiData: KhoiKienThucResponse | null;
 }
 
+type BlockFilter = 'all' | 'passed' | 'unstudied';
+
 const KnowledgeBlocks: React.FC<KnowledgeBlocksProps> = ({ khoiData }) => {
+  const styles = useAdaptiveStyles(baseStyles);
   const [expandedKhoi, setExpandedKhoi] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState<BlockFilter>('all');
 
   const toggleKhoi = (maKhoi: string) => {
-    const newExpanded = new Set(expandedKhoi);
-    if (newExpanded.has(maKhoi)) {
-      newExpanded.delete(maKhoi);
-    } else {
-      newExpanded.add(maKhoi);
-    }
-    setExpandedKhoi(newExpanded);
+    setExpandedKhoi((prev) => {
+      const next = new Set(prev);
+      if (next.has(maKhoi)) next.delete(maKhoi);
+      else next.add(maKhoi);
+      return next;
+    });
   };
+
+  const blocks = useMemo(() => {
+    if (!khoiData?.rsTongHop) return [];
+    return khoiData.rsTongHop.filter((k) => k.MAKHOI !== 'TONG' && k.TENKHOI !== 'Tổng');
+  }, [khoiData]);
+
+  const totals = useMemo(() => {
+    if (!khoiData?.rsTongHop) return { total: 0, required: 0, earned: 0, pct: 0 };
+    const tongRow = khoiData.rsTongHop.find((k) => k.MAKHOI === 'TONG' || k.TENKHOI === 'Tổng');
+    const total =
+      tongRow?.TONGSOTINCHICUAKHOI ||
+      blocks.reduce((sum, k) => sum + (k.TONGSOTINCHICUAKHOI || 0), 0);
+    const required =
+      tongRow?.SOBATBUOC || blocks.reduce((sum, k) => sum + (k.SOBATBUOC || 0), 0);
+    const earned =
+      tongRow?.SODATICHLUY || blocks.reduce((sum, k) => sum + (k.SODATICHLUY || 0), 0);
+    const denom = required || total;
+    const pct = denom > 0 ? Math.min(100, Math.round((earned / denom) * 100)) : 0;
+    return { total, required, earned, pct };
+  }, [khoiData, blocks]);
 
   if (!khoiData) return null;
 
-  const { rsTongHop, rsChiTiet } = khoiData;
+  const { rsChiTiet } = khoiData;
 
-  if (rsTongHop.length === 0) {
+  if (blocks.length === 0) {
     return (
       <View style={styles.emptyContainer}>
-        <MaterialIcons name="category" size={64} color="#9CA3AF" />
+        <MaterialIcons name="category" size={56} color="#94A3B8" />
         <Text style={styles.emptyText}>Không có dữ liệu khối kiến thức</Text>
       </View>
     );
@@ -35,192 +59,165 @@ const KnowledgeBlocks: React.FC<KnowledgeBlocksProps> = ({ khoiData }) => {
 
   return (
     <View style={styles.container}>
-      {/* Bảng tổng hợp */}
-      <View style={styles.khoiSummaryCard}>
-        <Text style={styles.khoiSummaryTitle}>Tổng điểm theo khối</Text>
-        
-        <ScrollView horizontal showsHorizontalScrollIndicator={true}>
+      {/* Progress Overview Card */}
+      <View style={styles.summaryCard}>
+        <View style={styles.summaryTop}>
           <View>
-            {/* Table Header */}
-            <View style={styles.khoiTableHeader}>
-              <View style={[styles.khoiTableCell, styles.khoiTableCellSTT]}>
-                <Text style={styles.khoiTableHeaderText}>STT</Text>
-              </View>
-              <View style={[styles.khoiTableCell, styles.khoiTableCellCode]}>
-                <Text style={styles.khoiTableHeaderText}>Mã khối</Text>
-              </View>
-              <View style={[styles.khoiTableCell, styles.khoiTableCellName]}>
-                <Text style={styles.khoiTableHeaderText}>Tên khối</Text>
-              </View>
-              <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                <Text style={styles.khoiTableHeaderText}>Tổng số tín chỉ</Text>
-              </View>
-              <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                <Text style={styles.khoiTableHeaderText}>Tổng số TC bắt buộc</Text>
-              </View>
-              <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                <Text style={styles.khoiTableHeaderText}>Tổng số TC đã tích lũy</Text>
-              </View>
-            </View>
-
-            {/* Table Body */}
-            {rsTongHop.filter(k => k.MAKHOI !== 'TONG' && k.TENKHOI !== 'Tổng').map((khoi, index) => (
-              <View key={khoi.MAKHOI} style={styles.khoiTableRow}>
-                <View style={[styles.khoiTableCell, styles.khoiTableCellSTT]}>
-                  <Text style={styles.khoiTableCellText}>{index + 1}</Text>
-                </View>
-                <View style={[styles.khoiTableCell, styles.khoiTableCellCode]}>
-                  <Text style={styles.khoiTableCellText}>{khoi.MAKHOI}</Text>
-                </View>
-                <View style={[styles.khoiTableCell, styles.khoiTableCellName]}>
-                  <Text style={styles.khoiTableCellText}>{khoi.TENKHOI}</Text>
-                </View>
-                <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                  <Text style={styles.khoiTableCellText}>{khoi.TONGSOTINCHICUAKHOI}</Text>
-                </View>
-                <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                  <Text style={styles.khoiTableCellText}>{khoi.SOBATBUOC}</Text>
-                </View>
-                <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                  <Text style={[styles.khoiTableCellText, { color: '#10B981', fontWeight: '600' }]}>
-                    {khoi.SODATICHLUY || 0}
-                  </Text>
-                </View>
-              </View>
-            ))}
-
-            {/* Table Footer - Tổng */}
-            {(() => {
-              const tongFromAPI = rsTongHop.find(k => k.MAKHOI === 'TONG' || k.TENKHOI === 'Tổng');
-              const dataRows = rsTongHop.filter(k => k.MAKHOI !== 'TONG' && k.TENKHOI !== 'Tổng');
-              
-              const tongTC = tongFromAPI?.TONGSOTINCHICUAKHOI || dataRows.reduce((sum, k) => sum + (k.TONGSOTINCHICUAKHOI || 0), 0);
-              const tongBB = tongFromAPI?.SOBATBUOC || dataRows.reduce((sum, k) => sum + (k.SOBATBUOC || 0), 0);
-              const tongTL = tongFromAPI?.SODATICHLUY || dataRows.reduce((sum, k) => sum + (k.SODATICHLUY || 0), 0);
-
-              return (
-                <View style={[styles.khoiTableRow, styles.khoiTableFooter]}>
-                  <View style={[styles.khoiTableCell, styles.khoiTableCellSTT]}>
-                    <Text style={styles.khoiTableFooterText}></Text>
-                  </View>
-                  <View style={[styles.khoiTableCell, styles.khoiTableCellCode]}>
-                    <Text style={styles.khoiTableFooterText}>Tổng</Text>
-                  </View>
-                  <View style={[styles.khoiTableCell, styles.khoiTableCellName]}>
-                    <Text style={styles.khoiTableFooterText}></Text>
-                  </View>
-                  <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                    <Text style={styles.khoiTableFooterText}>{tongTC}</Text>
-                  </View>
-                  <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                    <Text style={styles.khoiTableFooterText}>{tongBB}</Text>
-                  </View>
-                  <View style={[styles.khoiTableCell, styles.khoiTableCellNumber]}>
-                    <Text style={[styles.khoiTableFooterText, { color: '#10B981' }]}>
-                      {tongTL}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })()}
+            <Text style={styles.summaryTitle}>Tiến độ tích lũy chương trình</Text>
+            <Text style={styles.summarySub}>
+              Đã tích lũy <Text style={styles.summaryStrong}>{totals.earned}</Text> / {totals.required || totals.total} tín chỉ yêu cầu
+            </Text>
           </View>
-        </ScrollView>
+          <View style={styles.pctBadge}>
+            <Text style={styles.pctBadgeText}>{totals.pct}%</Text>
+          </View>
+        </View>
+        <View style={styles.progressTrackBig}>
+          <View style={[styles.progressFillBig, { width: `${totals.pct}%` }]} />
+        </View>
+        <View style={styles.summaryMetaRow}>
+          <Text style={styles.summaryMeta}>Tổng TC khối: {totals.total}</Text>
+          <Text style={styles.summaryMeta}>Bắt buộc: {totals.required}</Text>
+          <Text style={[styles.summaryMeta, { color: '#059669', fontWeight: '700' }]}>
+            Đã đạt: {totals.earned}
+          </Text>
+        </View>
       </View>
 
-      {/* Chi tiết từng khối */}
-      <Text style={styles.khoiDetailTitle}>Chi tiết theo khối</Text>
-      
-      {rsTongHop.filter(k => k.MAKHOI !== 'TONG' && k.TENKHOI !== 'Tổng').map((khoi) => {
+      {/* Filter Pills */}
+      <View style={styles.filterRow}>
+        {(
+          [
+            { key: 'all', label: 'Tất cả môn' },
+            { key: 'passed', label: 'Đã đạt' },
+            { key: 'unstudied', label: 'Chưa học / Chưa đạt' },
+          ] as { key: BlockFilter; label: string }[]
+        ).map((f) => {
+          const active = filter === f.key;
+          return (
+            <TouchableOpacity
+              key={f.key}
+              style={[styles.filterPill, active && styles.filterPillActive]}
+              onPress={() => setFilter(f.key)}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                {f.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {/* Block Cards */}
+      {blocks.map((khoi) => {
         const isExpanded = expandedKhoi.has(khoi.MAKHOI);
-        const khoiCourses = rsChiTiet.filter(item => item.MAKHOI === khoi.MAKHOI);
+        const allCourses = rsChiTiet.filter((item) => item.MAKHOI === khoi.MAKHOI);
+        const filteredCourses = allCourses.filter((c) => {
+          if (filter === 'passed') return c.KETQUA === 1;
+          if (filter === 'unstudied') return c.KETQUA !== 1;
+          return true;
+        });
+
+        const earned = khoi.SODATICHLUY || 0;
+        const target = khoi.SOBATBUOC || khoi.TONGSOTINCHICUAKHOI || 0;
+        const pct = target > 0 ? Math.min(100, Math.round((earned / target) * 100)) : 0;
+        const isDone = target > 0 && earned >= target;
 
         return (
           <View key={khoi.MAKHOI} style={styles.khoiCard}>
             <TouchableOpacity
               style={styles.khoiHeader}
               onPress={() => toggleKhoi(khoi.MAKHOI)}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
             >
-              <View style={styles.khoiHeaderLeft}>
+              <View style={styles.khoiHeaderTop}>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.khoiCodeRow}>
+                    <Text style={styles.khoiCode}>{khoi.MAKHOI}</Text>
+                    <Text style={styles.khoiCount}>{allCourses.length} học phần</Text>
+                    {isDone && (
+                      <View style={styles.donePill}>
+                        <MaterialIcons name="check" size={12} color="#059669" />
+                        <Text style={styles.donePillText}>Hoàn thành</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.khoiTitle}>{khoi.TENKHOI}</Text>
+                </View>
                 <MaterialIcons
                   name={isExpanded ? 'expand-less' : 'expand-more'}
-                  size={24}
-                  color="#3B82F6"
+                  size={22}
+                  color="#64748B"
                 />
-                <View style={styles.khoiInfo}>
-                  <Text style={styles.khoiTitle}>{khoi.TENKHOI}</Text>
-                  <Text style={styles.khoiSubtitle}>
-                    {khoiCourses.length} học phần
-                  </Text>
-                </View>
               </View>
 
-              <View style={styles.khoiStats}>
-                <View style={styles.khoiStatItem}>
-                  <Text style={styles.khoiStatLabel}>TC</Text>
-                  <Text style={styles.khoiStatValue}>{khoi.TONGSOTINCHICUAKHOI}</Text>
+              <View style={styles.khoiBarRow}>
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: `${pct}%`,
+                        backgroundColor: isDone ? '#10B981' : '#3B82F6',
+                      },
+                    ]}
+                  />
                 </View>
-                <View style={styles.khoiStatItem}>
-                  <Text style={styles.khoiStatLabel}>Đạt</Text>
-                  <Text style={[styles.khoiStatValue, { color: '#10B981' }]}>
-                    {khoi.SODATICHLUY || 0}
+                <Text style={styles.khoiCreditsText}>
+                  <Text style={{ color: isDone ? '#059669' : '#1D4ED8', fontWeight: '800' }}>
+                    {earned}
                   </Text>
-                </View>
+                  /{target} TC
+                </Text>
               </View>
             </TouchableOpacity>
 
             {isExpanded && (
               <View style={styles.khoiBody}>
-                {khoiCourses.map((course, idx) => (
-                  <View key={idx} style={styles.khoiCourseItem}>
-                    <View style={styles.khoiCourseHeader}>
-                      <Text style={styles.khoiCourseCode}>{course.DAOTAO_HOCPHAN_MA}</Text>
-                      {course.KETQUA === 1 && (
-                        <View style={styles.khoiCourseBadge}>
-                          <Text style={styles.khoiCourseBadgeText}>Đạt</Text>
-                        </View>
-                      )}
-                    </View>
-                    
-                    <Text style={styles.khoiCourseName}>{course.DAOTAO_HOCPHAN_TEN}</Text>
+                {filteredCourses.length === 0 ? (
+                  <Text style={styles.emptyInline}>Không có học phần thuộc bộ lọc này</Text>
+                ) : (
+                  filteredCourses.map((course, idx) => {
+                    const hasScore = course.DIEM != null && String(course.DIEM).trim() !== '';
+                    const isPass = course.KETQUA === 1;
+                    const gradeColor = gradeService.getGradeColor(course.DIEMQUYDOI_TEN || '');
 
-                    <View style={styles.khoiCourseDetails}>
-                      <View style={styles.khoiCourseDetailItem}>
-                        <Text style={styles.khoiCourseDetailLabel}>Tín chỉ:</Text>
-                        <Text style={styles.khoiCourseDetailValue}>
-                          {course.DAOTAO_HOCPHAN_HOCTRINH}
-                        </Text>
-                      </View>
-
-                      {course.DIEM && (
-                        <>
-                          <View style={styles.khoiCourseDetailItem}>
-                            <Text style={styles.khoiCourseDetailLabel}>Điểm:</Text>
-                            <Text style={styles.khoiCourseDetailValue}>{course.DIEM}</Text>
-                          </View>
-
-                          <View style={styles.khoiCourseDetailItem}>
-                            <Text style={styles.khoiCourseDetailLabel}>Điểm chữ:</Text>
-                            <Text style={[
-                              styles.khoiCourseDetailValue,
-                              { color: gradeService.getGradeColor(course.DIEMQUYDOI_TEN || '') }
-                            ]}>
-                              {course.DIEMQUYDOI_TEN || '-'}
-                            </Text>
-                          </View>
-                        </>
-                      )}
-
-                      {!course.DIEM && (
-                        <View style={styles.khoiCourseDetailItem}>
-                          <Text style={[styles.khoiCourseDetailLabel, { color: '#9CA3AF' }]}>
-                            Chưa học
+                    return (
+                      <View
+                        key={`${course.DAOTAO_HOCPHAN_ID || course.DAOTAO_HOCPHAN_MA}_${idx}`}
+                        style={styles.courseRow}
+                      >
+                        <View
+                          style={[
+                            styles.courseDot,
+                            { backgroundColor: isPass ? '#10B981' : hasScore ? '#EF4444' : '#CBD5E1' },
+                          ]}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.courseName} numberOfLines={2}>
+                            {course.DAOTAO_HOCPHAN_TEN}
+                          </Text>
+                          <Text style={styles.courseMeta}>
+                            {course.DAOTAO_HOCPHAN_MA} · {course.DAOTAO_HOCPHAN_HOCTRINH} TC
                           </Text>
                         </View>
-                      )}
-                    </View>
-                  </View>
-                ))}
+                        {hasScore ? (
+                          <View style={styles.courseScoreCol}>
+                            <Text style={styles.courseScoreNum}>{String(course.DIEM)}</Text>
+                            <Text style={[styles.courseScoreLetter, { color: gradeColor }]}>
+                              {course.DIEMQUYDOI_TEN || (isPass ? 'Đạt' : '-')}
+                            </Text>
+                          </View>
+                        ) : (
+                          <View style={styles.unstudiedPill}>
+                            <Text style={styles.unstudiedText}>Chưa học</Text>
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })
+                )}
               </View>
             )}
           </View>
@@ -230,208 +227,241 @@ const KnowledgeBlocks: React.FC<KnowledgeBlocksProps> = ({ khoiData }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
-    padding: 16,
-    gap: 12,
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: 20,
+    gap: 10,
   },
   emptyContainer: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 60,
+    paddingVertical: 56,
   },
   emptyText: {
-    fontSize: 16,
-    color: '#9CA3AF',
-    marginTop: 12,
+    fontSize: 15,
+    color: '#64748B',
+    marginTop: 10,
   },
-  khoiSummaryCard: {
+  summaryCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  khoiSummaryTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    marginBottom: 12,
-  },
-  khoiTableHeader: {
+  summaryTop: {
     flexDirection: 'row',
-    backgroundColor: '#1E40AF',
-    borderTopLeftRadius: 8,
-    borderTopRightRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
   },
-  khoiTableRow: {
+  summaryTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  summarySub: {
+    fontSize: 12.5,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  summaryStrong: {
+    color: '#1E3A8A',
+    fontWeight: '800',
+  },
+  pctBadge: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  pctBadgeText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#1D4ED8',
+  },
+  progressTrackBig: {
+    height: 8,
+    borderRadius: 99,
+    backgroundColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  progressFillBig: {
+    height: '100%',
+    borderRadius: 99,
+    backgroundColor: '#2563EB',
+  },
+  summaryMetaRow: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-    backgroundColor: '#FFFFFF',
+    justifyContent: 'space-between',
+    marginTop: 10,
   },
-  khoiTableFooter: {
-    backgroundColor: '#F3F4F6',
-    borderBottomLeftRadius: 8,
-    borderBottomRightRadius: 8,
+  summaryMeta: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '600',
   },
-  khoiTableCell: {
-    padding: 12,
-    justifyContent: 'center',
-    borderRightWidth: 1,
-    borderRightColor: '#E5E7EB',
+  filterRow: {
+    flexDirection: 'row',
+    gap: 6,
   },
-  khoiTableCellSTT: {
-    width: 50,
-    alignItems: 'center',
+  filterPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
   },
-  khoiTableCellCode: {
-    width: 100,
+  filterPillActive: {
+    backgroundColor: '#1E3A8A',
   },
-  khoiTableCellName: {
-    width: 200,
+  filterPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
   },
-  khoiTableCellNumber: {
-    width: 120,
-    alignItems: 'center',
-  },
-  khoiTableHeaderText: {
-    fontSize: 13,
-    fontWeight: 'bold',
+  filterPillTextActive: {
     color: '#FFFFFF',
-  },
-  khoiTableCellText: {
-    fontSize: 13,
-    color: '#1F2937',
-  },
-  khoiTableFooterText: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#1F2937',
-  },
-  khoiDetailTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    marginBottom: 12,
+    fontWeight: '700',
   },
   khoiCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    marginBottom: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     overflow: 'hidden',
   },
   khoiHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6',
+    padding: 14,
   },
-  khoiHeaderLeft: {
+  khoiHeaderTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  khoiCodeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flex: 1,
+    gap: 8,
+    marginBottom: 4,
   },
-  khoiInfo: {
-    marginLeft: 8,
-    flex: 1,
+  khoiCode: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D4ED8',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  khoiCount: {
+    fontSize: 11.5,
+    color: '#64748B',
+  },
+  donePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  donePillText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#059669',
   },
   khoiTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#1F2937',
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#0F172A',
+    lineHeight: 20,
   },
-  khoiSubtitle: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginTop: 2,
-  },
-  khoiStats: {
+  khoiBarRow: {
     flexDirection: 'row',
-    gap: 16,
-  },
-  khoiStatItem: {
     alignItems: 'center',
+    gap: 10,
+    marginTop: 10,
   },
-  khoiStatLabel: {
+  progressTrack: {
+    flex: 1,
+    height: 6,
+    borderRadius: 99,
+    backgroundColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 99,
+  },
+  khoiCreditsText: {
     fontSize: 12,
-    color: '#6B7280',
-  },
-  khoiStatValue: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#3B82F6',
-    marginTop: 2,
+    fontWeight: '600',
+    color: '#64748B',
+    minWidth: 58,
+    textAlign: 'right',
   },
   khoiBody: {
-    padding: 16,
-    gap: 12,
-    backgroundColor: '#F9FAFB',
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: '#F8FAFC',
   },
-  khoiCourseItem: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    padding: 12,
-    borderLeftWidth: 3,
-    borderLeftColor: '#3B82F6',
+  emptyInline: {
+    textAlign: 'center',
+    color: '#94A3B8',
+    fontSize: 13,
+    paddingVertical: 14,
   },
-  khoiCourseHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  khoiCourseCode: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#3B82F6',
-  },
-  khoiCourseBadge: {
-    backgroundColor: '#10B981',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  khoiCourseBadgeText: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  khoiCourseName: {
-    fontSize: 14,
-    color: '#1F2937',
-    marginBottom: 8,
-  },
-  khoiCourseDetails: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  khoiCourseDetailItem: {
+  courseRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    gap: 10,
   },
-  khoiCourseDetailLabel: {
-    fontSize: 13,
-    color: '#6B7280',
+  courseDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  khoiCourseDetailValue: {
-    fontSize: 13,
+  courseName: {
+    fontSize: 13.5,
     fontWeight: '600',
-    color: '#1F2937',
+    color: '#0F172A',
+  },
+  courseMeta: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  courseScoreCol: {
+    alignItems: 'flex-end',
+    minWidth: 44,
+  },
+  courseScoreNum: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  courseScoreLetter: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  unstudiedPill: {
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  unstudiedText: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
   },
 });
 

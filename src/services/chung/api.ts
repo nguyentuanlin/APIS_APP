@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_HOSTS } from '../../config/apiHosts';
+import { emitSessionExpired, setNetworkOffline } from './sessionEvents';
 
 const API_BASE_URL = API_HOSTS.cms;
 
@@ -29,13 +30,24 @@ apiClient.interceptors.request.use(
 
 // Response interceptor - Xử lý lỗi
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    setNetworkOffline(false);
+    return response;
+  },
   async (error: AxiosError) => {
+    if (!error.response && error.message && /network error/i.test(error.message)) {
+      setNetworkOffline(true);
+    }
     if (error.response?.status === 401) {
-      // Token hết hạn - Xóa token và redirect về login
-      await AsyncStorage.removeItem('access_token');
-      await AsyncStorage.removeItem('userData');
-      await AsyncStorage.removeItem('session_expires_at');
+      const reqUrl = String(error.config?.url || '');
+      const isAuthReq = /login|dangnhap|authenticate/i.test(reqUrl);
+      if (!isAuthReq) {
+        // Token hết hạn / bị thu hồi -> xóa token và thông báo AuthContext đẩy về Login
+        await AsyncStorage.removeItem('access_token');
+        await AsyncStorage.removeItem('userData');
+        await AsyncStorage.removeItem('session_expires_at');
+        emitSessionExpired('Axios 401');
+      }
     }
     return Promise.reject(error);
   }

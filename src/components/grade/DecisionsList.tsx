@@ -8,8 +8,10 @@ import {
 import { Text } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { gradeService, QuyetDinh } from '../../services/sinhVien/gradeService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const DecisionsList = () => {
+  useTheme();
   const [loading, setLoading] = useState(true);
   const [decisions, setDecisions] = useState<QuyetDinh[]>([]);
 
@@ -99,7 +101,7 @@ const DecisionsList = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
   },
@@ -207,6 +209,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginLeft: 24,
   },
-});
+}));
 
 export default DecisionsList;

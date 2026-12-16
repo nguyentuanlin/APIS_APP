@@ -4,6 +4,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Modal,
 } from 'react-native';
@@ -15,8 +16,10 @@ import registrationService, {
   KetQuaDangKy,
   LichSuDangKy,
 } from '../../services/sinhVien/registrationService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const RegistrationResults = () => {
+  useTheme();
   const [loading, setLoading] = useState(true);
   const [thoiGianList, setThoiGianList] = useState<ThoiGianHoc[]>([]);
   const [selectedThoiGian, setSelectedThoiGian] = useState<string>('');
@@ -99,11 +102,11 @@ const RegistrationResults = () => {
         animationType="fade"
         onRequestClose={() => setShowDropdown(false)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setShowDropdown(false)}
-        >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowDropdown(false)}
+          />
           <View style={styles.dropdownModal}>
             <View style={styles.dropdownHeader}>
               <Text style={styles.dropdownTitle}>Chọn thời gian</Text>
@@ -157,7 +160,7 @@ const RegistrationResults = () => {
               ))}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* Tabs */}
@@ -357,7 +360,7 @@ const LichSuSection = ({ data }: { data: LichSuDangKy[] }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
   },
@@ -577,6 +580,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#9CA3AF',
   },
-});
+}));
 
 export default RegistrationResults;

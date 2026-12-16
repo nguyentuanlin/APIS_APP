@@ -5,11 +5,13 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   Dimensions,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { FinanceItem, financeService } from '../services/sinhVien/financeService';
+import { useAdaptiveStyles } from '../contexts/ThemeContext';
 
 interface FinanceDetailModalProps {
   visible: boolean;
@@ -30,6 +32,7 @@ const FinanceDetailModal: React.FC<FinanceDetailModalProps> = ({
   totalAmount,
   onPaymentCodePress,
 }) => {
+  const styles = useAdaptiveStyles(baseStyles);
   // Xác định loại modal dựa vào title
   const isExemptionModal = title.includes('được miễn');
   const isPaidModal = title.includes('đã nộp');
@@ -134,6 +137,7 @@ const FinanceDetailModal: React.FC<FinanceDetailModalProps> = ({
       onRequestClose={onClose}
     >
       <View style={styles.modalOverlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.modalContainer}>
           {/* Header */}
           <View style={styles.modalHeader}>
@@ -182,7 +186,7 @@ const FinanceDetailModal: React.FC<FinanceDetailModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',

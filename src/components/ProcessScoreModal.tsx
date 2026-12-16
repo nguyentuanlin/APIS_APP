@@ -4,12 +4,14 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Text } from 'react-native';
 import attendanceService, { ProcessScore } from '../services/sinhVien/attendanceService';
+import { useTheme, createAdaptiveStyleSheet } from '../contexts/ThemeContext';
 
 interface ProcessScoreModalProps {
   visible: boolean;
@@ -24,6 +26,7 @@ const ProcessScoreModal: React.FC<ProcessScoreModalProps> = ({
   lopHocPhanId,
   lopHocPhanTen,
 }) => {
+  useTheme();
   const [loading, setLoading] = useState(false);
   const [scoreList, setScoreList] = useState<ProcessScore[]>([]);
 
@@ -66,6 +69,7 @@ const ProcessScoreModal: React.FC<ProcessScoreModalProps> = ({
       onRequestClose={onClose}
     >
       <View style={styles.modalOverlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.modalContent}>
           {/* Header */}
           <View style={styles.modalHeader}>
@@ -142,7 +146,7 @@ const ProcessScoreModal: React.FC<ProcessScoreModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
@@ -293,6 +297,6 @@ const styles = StyleSheet.create({
     color: '#111827',
     fontWeight: 'bold',
   },
-});
+}));
 
 export default ProcessScoreModal;

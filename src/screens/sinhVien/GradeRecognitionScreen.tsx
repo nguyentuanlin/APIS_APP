@@ -21,12 +21,11 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  Pressable,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import StudentHeader from '../../components/StudentHeader';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
 import * as WebBrowser from 'expo-web-browser';
 import {
   EMPTY_CN_FORM,
@@ -57,9 +56,21 @@ import {
 } from '../../services/sinhVien/gradeRecognitionService';
 import { htCheckFile, htPickDocuments, htPickImages } from '../../services/sinhVien/htUploadService';
 import { htIsValidDmy } from '../../services/sinhVien/htApiService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const HET_HIEU_LUC = 'Hết hiệu lực';
-const BLUE = '#1E40AF';
+const BLUE = '#1E3A8A';
+
+type RecognitionFilter = 'all' | 'unregistered' | 'registered';
+
+const normalizeText = (s: unknown) =>
+  String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
 
 /** Web cũ: đã đăng ký (DADANGKYCONGNHAN) và tình trạng khác "Hết hiệu lực" → không cho tích */
 function isRegistered(s: RecognitionSubject): boolean {
@@ -82,12 +93,13 @@ export type SelectFieldProps = {
 };
 
 export function SelectField({ label, value, options, placeholder, onChange, disabled, allowEmpty }: SelectFieldProps) {
+  useTheme();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const current = options.find((o) => o.id === value);
   const filtered = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return t ? options.filter((o) => o.name.toLowerCase().includes(t)) : options;
+    const t = normalizeText(q);
+    return t ? options.filter((o) => normalizeText(o.name).includes(t)) : options;
   }, [options, q]);
   const data = allowEmpty ? [{ id: '', name: placeholder }, ...filtered] : filtered;
   return (
@@ -106,42 +118,68 @@ export function SelectField({ label, value, options, placeholder, onChange, disa
         <Text style={[styles.selectText, !current && styles.placeholderText]} numberOfLines={2}>
           {current ? current.name : placeholder}
         </Text>
-        <MaterialIcons name="arrow-drop-down" size={22} color="#6B7280" />
+        <MaterialIcons name="arrow-drop-down" size={22} color="#64748B" />
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={() => setOpen(false)}>
-          <TouchableOpacity activeOpacity={1} style={styles.sheet}>
-            <Text style={styles.sheetTitle}>{label || placeholder}</Text>
-            {options.length > 8 ? (
-              <TextInput
-                style={styles.input}
-                placeholder="Tìm kiếm…"
-                placeholderTextColor="#9CA3AF"
-                value={q}
-                onChangeText={setQ}
-              />
+        <View style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
+          <View style={styles.sheet}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetTitleRow}>
+              <Text style={styles.sheetTitle} numberOfLines={1}>{label || placeholder}</Text>
+              <TouchableOpacity onPress={() => setOpen(false)} style={styles.sheetCloseBtn}>
+                <MaterialIcons name="close" size={18} color="#475569" />
+              </TouchableOpacity>
+            </View>
+            {options.length > 6 ? (
+              <View style={styles.sheetSearchBox}>
+                <MaterialIcons name="search" size={18} color="#64748B" />
+                <TextInput
+                  style={styles.sheetSearchInput}
+                  placeholder="Tìm kiếm…"
+                  placeholderTextColor="#94A3B8"
+                  value={q}
+                  onChangeText={setQ}
+                />
+                {!!q && (
+                  <TouchableOpacity onPress={() => setQ('')}>
+                    <MaterialIcons name="close" size={16} color="#94A3B8" />
+                  </TouchableOpacity>
+                )}
+              </View>
             ) : null}
             <FlatList
               data={data}
               keyExtractor={(it, i) => `${it.id}_${i}`}
               keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.sheetItem}
-                  onPress={() => {
-                    setOpen(false);
-                    onChange(item.id);
-                  }}
-                >
-                  <Text style={[styles.sheetItemText, !item.id && styles.placeholderText]}>{item.name}</Text>
-                  {item.id === value && item.id ? <MaterialIcons name="check" size={20} color="#3B82F6" /> : null}
-                </TouchableOpacity>
-              )}
+              renderItem={({ item }) => {
+                const selected = item.id === value && !!item.id;
+                return (
+                  <TouchableOpacity
+                    style={[styles.sheetItem, selected && styles.sheetItemActive]}
+                    onPress={() => {
+                      setOpen(false);
+                      onChange(item.id);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.sheetItemText,
+                        !item.id && styles.placeholderText,
+                        selected && styles.sheetItemTextActive,
+                      ]}
+                    >
+                      {item.name}
+                    </Text>
+                    {selected ? <MaterialIcons name="check" size={20} color="#1D4ED8" /> : null}
+                  </TouchableOpacity>
+                );
+              }}
               ItemSeparatorComponent={() => <View style={styles.separator} />}
               ListEmptyComponent={<Text style={styles.emptyInline}>Không có dữ liệu</Text>}
             />
-          </TouchableOpacity>
-        </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -164,6 +202,7 @@ export function TextField({
   keyboardType?: 'default' | 'numeric' | 'decimal-pad' | 'numbers-and-punctuation';
   multiline?: boolean;
 }) {
+  useTheme();
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -545,7 +584,11 @@ function RegisterModal({
         ctx.planId,
         rows.map((row) => ({ subjectId: row.id, form: forms[row.id] ?? EMPTY_CN_FORM })),
       );
-      // Web cũ gọi saveFiles cùng lúc với lưu từng dòng
+      if (!r.success && r.succeeded === 0) {
+        Alert.alert('Đăng ký không thành công', r.message || 'Vui lòng kiểm tra lại thông tin.');
+        return;
+      }
+      // Chỉ upload file minh chứng khi đăng ký có ít nhất 1 dòng thành công (tránh mất file chờ nếu API lỗi)
       const up = await ev.uploadPending();
       const fileMsg = uploadSummary(up);
       if (!r.success) {
@@ -590,14 +633,12 @@ function RegisterModal({
 
   return (
     <Modal visible animationType="slide" onRequestClose={() => !saving && onClose()}>
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}>
-          <TouchableOpacity onPress={onClose} disabled={saving} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color={BLUE} />
-          </TouchableOpacity>
-          <Text style={styles.modalHeaderTitle}>Đăng ký công nhận điểm</Text>
-          <View style={styles.backButton} />
-        </View>
+      <View style={styles.container}>
+        <StudentHeader
+          title="Đăng ký công nhận điểm"
+          subtitle={`${rows.length} học phần đang chọn`}
+          onBack={() => !saving && onClose()}
+        />
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
             <SelectField
@@ -653,10 +694,10 @@ function RegisterModal({
             disabled={busy || rows.length === 0}
           >
             {saving ? <ActivityIndicator size="small" color="#FFFFFF" /> : <MaterialIcons name="how-to-reg" size={18} color="#FFFFFF" />}
-            <Text style={styles.primaryBtnText}>Đăng ký</Text>
+            <Text style={styles.primaryBtnText}>Đăng ký ({rows.length} môn)</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
@@ -835,14 +876,12 @@ function DetailModal({
 
   return (
     <Modal visible animationType="slide" onRequestClose={() => !saving && onClose()}>
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <View style={styles.modalHeader}>
-          <TouchableOpacity onPress={onClose} disabled={saving} style={styles.backButton}>
-            <MaterialIcons name="close" size={24} color={BLUE} />
-          </TouchableOpacity>
-          <Text style={styles.modalHeaderTitle} numberOfLines={1}>Thông tin đăng ký công nhận</Text>
-          <View style={styles.backButton} />
-        </View>
+      <View style={styles.container}>
+        <StudentHeader
+          title="Thông tin công nhận điểm"
+          subtitle={subject.subjectCode}
+          onBack={() => !saving && onClose()}
+        />
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
             <Text style={styles.subjectLine}>
@@ -900,7 +939,7 @@ function DetailModal({
             </TouchableOpacity>
           </View>
         ) : null}
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
@@ -910,7 +949,7 @@ function DetailModal({
 // =====================================================================
 
 const GradeRecognitionScreen = () => {
-  const navigation = useNavigation();
+  useTheme();
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState('');
   const [plans, setPlans] = useState<PlanOption[]>([]);
@@ -930,6 +969,8 @@ const GradeRecognitionScreen = () => {
   const [loadError, setLoadError] = useState('');
   const [registerCtx, setRegisterCtx] = useState<RegisterCtx | null>(null);
   const [detailSubject, setDetailSubject] = useState<RecognitionSubject | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<RecognitionFilter>('all');
 
   /** getList_HocPhan — notify: bấm "Xem" thì báo khi không có kết quả */
   const loadSubjects = useCallback(async (program: string, notify = false) => {
@@ -1038,87 +1079,143 @@ const GradeRecognitionScreen = () => {
     setDetailSubject(s);
   };
 
+  const counts = useMemo(() => {
+    let registered = 0;
+    let unregistered = 0;
+    for (const s of subjects) {
+      if (isRegistered(s)) registered++;
+      else unregistered++;
+    }
+    return { all: subjects.length, registered, unregistered };
+  }, [subjects]);
+
+  const filteredSubjects = useMemo(() => {
+    const q = normalizeText(searchQuery);
+    return subjects.filter((s) => {
+      const done = isRegistered(s);
+      if (statusFilter === 'registered' && !done) return false;
+      if (statusFilter === 'unregistered' && done) return false;
+      if (q) {
+        const hay = normalizeText(`${s.subjectCode} ${s.subjectName} ${s.tinhTrangTen ?? ''}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [subjects, searchQuery, statusFilter]);
+
   const emptyMessage = loadError
     ? loadError
+    : searchQuery.trim() || statusFilter !== 'all'
+    ? 'Không có học phần nào khớp bộ lọc đang chọn'
     : searched
     ? 'Không tìm thấy học phần nào trong chương trình đã chọn'
-    : 'Hãy chọn chương trình rồi bấm Xem để tải danh sách học phần.';
+    : 'Hãy chọn chương trình để tải danh sách học phần.';
 
-  const renderSubject = ({ item: s, index }: { item: RecognitionSubject; index: number }) => {
+  const renderSubject = ({ item: s }: { item: RecognitionSubject; index: number }) => {
     const done = isRegistered(s);
+    const isExpired = s.registered && s.tinhTrangTen === HET_HIEU_LUC;
     const isChecked = checked.has(s.subjectId);
+
     return (
-      <View style={styles.card}>
+      <TouchableOpacity
+        style={[
+          styles.subjectCard,
+          done && styles.subjectCardDone,
+          isChecked && styles.subjectCardChecked,
+        ]}
+        onPress={() => (done ? openDetail(s) : toggle(s.subjectId))}
+        activeOpacity={0.75}
+      >
         <View style={styles.subjectTop}>
           {!done ? (
-            <TouchableOpacity
-              onPress={() => toggle(s.subjectId)}
-              style={styles.checkbox}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: isChecked }}
-              accessibilityLabel={`Chọn đăng ký công nhận ${s.subjectName}`}
-            >
-              <MaterialIcons name={isChecked ? 'check-box' : 'check-box-outline-blank'} size={24} color={isChecked ? '#3B82F6' : '#9CA3AF'} />
-            </TouchableOpacity>
+            <View style={styles.checkbox}>
+              <MaterialIcons
+                name={isChecked ? 'check-box' : 'check-box-outline-blank'}
+                size={23}
+                color={isChecked ? '#1D4ED8' : '#94A3B8'}
+              />
+            </View>
           ) : (
             <View style={styles.checkbox}>
-              <MaterialIcons name="verified" size={22} color="#16A34A" />
+              <MaterialIcons name="verified" size={22} color="#059669" />
             </View>
           )}
+
           <View style={{ flex: 1 }}>
-            <Text style={styles.subjectName}>
-              {index + 1}. {s.subjectName}
+            <Text style={styles.subjectName} numberOfLines={2}>
+              {s.subjectName}
             </Text>
-            <Text style={styles.subjectMeta}>
-              {s.subjectCode} · {s.credits || '—'} tín chỉ
-            </Text>
+            <View style={styles.subjectMetaRow}>
+              <Text style={styles.subjectCode}>{s.subjectCode}</Text>
+              <Text style={styles.dot}>·</Text>
+              <Text style={styles.subjectMeta}>{s.credits || '—'} TC</Text>
+              {done ? (
+                <View style={styles.statusPillDone}>
+                  <Text style={styles.statusPillDoneText}>{s.tinhTrangTen || 'Đã đăng ký'}</Text>
+                </View>
+              ) : isExpired ? (
+                <View style={styles.statusPillWarn}>
+                  <Text style={styles.statusPillWarnText}>{HET_HIEU_LUC}</Text>
+                </View>
+              ) : null}
+            </View>
           </View>
         </View>
-        <View style={styles.kvRow}>
-          <Text style={styles.kvLabel}>Kết quả đã tích lũy</Text>
-          <Text style={styles.kvValue}>{s.currentResult || '—'}</Text>
-        </View>
-        <View style={styles.kvRow}>
-          <Text style={styles.kvLabel}>Kết quả đã được công nhận mới</Text>
-          <Text style={[styles.kvValue, { color: '#EA580C' }]}>{s.newResult || '—'}</Text>
-        </View>
-        {s.tinhTrangTen && s.tinhTrangTen !== HET_HIEU_LUC ? (
-          <View style={styles.kvRow}>
-            <Text style={styles.kvLabel}>Tình trạng</Text>
-            <Text style={styles.kvValue}>{s.tinhTrangTen}</Text>
+
+        {/* Compact 2-column score summary */}
+        <View style={styles.scoreStrip}>
+          <View style={styles.scoreCell}>
+            <Text style={styles.scoreCellLabel}>Đã tích lũy</Text>
+            <Text style={styles.scoreCellValue}>{s.currentResult || '—'}</Text>
           </View>
-        ) : null}
-        <TouchableOpacity style={[styles.linkBtn, done && styles.linkBtnDone]} onPress={() => openDetail(s)}>
-          <MaterialIcons name={done ? 'visibility' : 'edit-note'} size={16} color={done ? '#16A34A' : '#3B82F6'} />
-          <Text style={[styles.linkBtnText, done && { color: '#16A34A' }]}>{done ? 'Đã đăng ký' : 'Đăng ký'}</Text>
-        </TouchableOpacity>
-      </View>
+          <View style={styles.scoreDivider} />
+          <View style={styles.scoreCell}>
+            <Text style={styles.scoreCellLabel}>Công nhận mới</Text>
+            <Text style={[styles.scoreCellValue, !!s.newResult && { color: '#EA580C' }]}>
+              {s.newResult || '—'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.linkBtn, done && styles.linkBtnDone]}
+            onPress={() => openDetail(s)}
+            activeOpacity={0.75}
+          >
+            <MaterialIcons
+              name={done ? 'visibility' : 'edit-note'}
+              size={15}
+              color={done ? '#059669' : '#1D4ED8'}
+            />
+            <Text style={[styles.linkBtnText, done && { color: '#059669' }]}>
+              {done ? 'Xem / Sửa' : 'ĐK lẻ'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </TouchableOpacity>
     );
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', BLUE]}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký công nhận điểm</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Công nhận điểm"
+        subtitle={counts.all > 0 ? `${counts.registered} đã ĐK · ${counts.unregistered} chưa ĐK` : undefined}
+        rightIcon="refresh"
+        onRightPress={() => void onRefresh()}
+        rightDisabled={refreshing}
+      />
 
       {booting ? (
         <View style={styles.loadingBox}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+          <ActivityIndicator size="large" color="#2563EB" />
           <Text style={styles.loadingText}>Đang tải dữ liệu…</Text>
         </View>
       ) : (
         <FlatList
-          data={loading ? [] : subjects}
+          data={loading ? [] : filteredSubjects}
           keyExtractor={(s, i) => s.subjectId || s.id || String(i)}
           renderItem={renderSubject}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, checked.size > 0 && { paddingBottom: 92 }]}
+          keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
           ListHeaderComponent={
             <>
@@ -1128,6 +1225,7 @@ const GradeRecognitionScreen = () => {
                   <Text style={styles.errorText}>{bootError}</Text>
                 </View>
               ) : null}
+
               <View style={styles.filterCard}>
                 <SelectField
                   label="Kế hoạch công nhận điểm"
@@ -1138,38 +1236,72 @@ const GradeRecognitionScreen = () => {
                   allowEmpty
                 />
                 <SelectField
-                  label="Chương trình"
+                  label="Chương trình đào tạo"
                   value={programId}
                   options={programs}
                   placeholder={programs.length === 0 ? '— Không tìm thấy dữ liệu —' : 'Chọn chương trình'}
                   onChange={onProgramChange}
                   allowEmpty
                 />
-                <View style={styles.footerRow}>
-                  <TouchableOpacity
-                    style={[styles.primaryBtn, { flex: 1 }, loading && styles.disabled]}
-                    onPress={() => void loadSubjects(programId, true)}
-                    disabled={loading}
-                  >
-                    <MaterialIcons name="table-view" size={18} color="#FFFFFF" />
-                    <Text style={styles.primaryBtnText}>Xem</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.primaryBtn, styles.successBtn, { flex: 1 }, loading && styles.disabled]}
-                    onPress={openRegister}
-                    disabled={loading}
-                  >
-                    <MaterialIcons name="how-to-reg" size={18} color="#FFFFFF" />
-                    <Text style={styles.primaryBtnText}>
-                      Đăng ký{checked.size > 0 ? ` (${checked.size})` : ''}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-                <Text style={styles.hint}>Tích các học phần chưa đăng ký rồi bấm Đăng ký.</Text>
               </View>
+
+              {/* Search & quick status filters */}
+              {subjects.length > 0 && !loading ? (
+                <View style={styles.controlsWrap}>
+                  <View style={styles.searchBox}>
+                    <MaterialIcons name="search" size={19} color="#64748B" />
+                    <TextInput
+                      style={styles.searchInput}
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                      placeholder="Tìm mã hoặc tên học phần..."
+                      placeholderTextColor="#94A3B8"
+                      returnKeyType="search"
+                    />
+                    {!!searchQuery && (
+                      <TouchableOpacity onPress={() => setSearchQuery('')}>
+                        <MaterialIcons name="close" size={18} color="#94A3B8" />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.filterChipsRow}
+                  >
+                    {(
+                      [
+                        { key: 'all', label: `Tất cả (${counts.all})` },
+                        { key: 'unregistered', label: `Chưa ĐK (${counts.unregistered})` },
+                        { key: 'registered', label: `Đã ĐK (${counts.registered})` },
+                      ] as { key: RecognitionFilter; label: string }[]
+                    ).map((c) => {
+                      const active = statusFilter === c.key;
+                      return (
+                        <TouchableOpacity
+                          key={c.key}
+                          style={[styles.filterChip, active && styles.filterChipActive]}
+                          onPress={() => setStatusFilter(c.key)}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                            {c.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <Text style={styles.toolbarHint}>
+                    Chạm chọn nhiều học phần chưa đăng ký để đăng ký cùng lúc, hoặc bấm ĐK lẻ từng môn.
+                  </Text>
+                </View>
+              ) : null}
+
               {loading ? (
                 <View style={styles.loadingBox}>
-                  <ActivityIndicator size="large" color="#3B82F6" />
+                  <ActivityIndicator size="large" color="#2563EB" />
                   <Text style={styles.loadingText}>Đang tải học phần…</Text>
                 </View>
               ) : null}
@@ -1178,12 +1310,43 @@ const GradeRecognitionScreen = () => {
           ListEmptyComponent={
             loading ? null : (
               <View style={styles.emptyBox}>
-                <MaterialIcons name={loadError ? 'error-outline' : 'inbox'} size={48} color="#9CA3AF" />
+                <MaterialIcons name={loadError ? 'error-outline' : 'inbox'} size={48} color="#94A3B8" />
                 <Text style={styles.emptyText}>{emptyMessage}</Text>
+                {(searchQuery.trim() !== '' || statusFilter !== 'all') && (
+                  <TouchableOpacity
+                    style={styles.resetFilterBtn}
+                    onPress={() => {
+                      setSearchQuery('');
+                      setStatusFilter('all');
+                    }}
+                  >
+                    <Text style={styles.resetFilterText}>Xóa bộ lọc</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )
           }
         />
+      )}
+
+      {/* Sticky floating bar khi đã tích chọn học phần */}
+      {checked.size > 0 && (
+        <View style={styles.stickyBar}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.stickyTitle}>Đã chọn {checked.size} học phần</Text>
+            <TouchableOpacity onPress={() => setChecked(new Set())} activeOpacity={0.7}>
+              <Text style={styles.stickyClear}>Bỏ chọn tất cả</Text>
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity
+            style={[styles.primaryBtn, styles.successBtn, { paddingHorizontal: 18 }]}
+            onPress={openRegister}
+            activeOpacity={0.8}
+          >
+            <MaterialIcons name="how-to-reg" size={18} color="#FFFFFF" />
+            <Text style={styles.primaryBtnText}>Đăng ký ({checked.size})</Text>
+          </TouchableOpacity>
+        </View>
       )}
 
       {registerCtx ? (
@@ -1210,55 +1373,177 @@ const GradeRecognitionScreen = () => {
           onChanged={() => void loadSubjects(tableProgramId)}
         />
       ) : null}
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
-  header: {
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
+  listContent: { padding: 14, paddingBottom: 32 },
+  filterCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    paddingBottom: 4,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  controlsWrap: {
+    marginBottom: 10,
+    gap: 8,
+  },
+  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  backButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '700' },
-  listContent: { padding: 12, paddingBottom: 32 },
-  filterCard: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 12, marginBottom: 12 },
-  card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    height: 42,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  filterChipsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  filterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+  },
+  filterChipActive: {
+    backgroundColor: '#1E3A8A',
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  filterChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  toolbarHint: {
+    fontSize: 11.5,
+    color: '#64748B',
+    paddingHorizontal: 2,
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  cardTitle: { fontSize: 14, fontWeight: '700', color: BLUE, marginBottom: 8 },
+  subjectCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
     padding: 12,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E2E8F0',
   },
-  cardTitle: { fontSize: 14, fontWeight: '700', color: BLUE, marginBottom: 8 },
-  subjectTop: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 6 },
-  checkbox: { width: 32, alignItems: 'center', paddingTop: 1 },
-  subjectName: { fontSize: 14, fontWeight: '700', color: '#111827' },
-  subjectMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  subjectLine: { fontSize: 13, color: '#4B5563', marginBottom: 12, lineHeight: 19 },
+  subjectCardDone: {
+    backgroundColor: '#FAFFFC',
+    borderColor: '#BBF7D0',
+  },
+  subjectCardChecked: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#3B82F6',
+    borderWidth: 1.5,
+  },
+  subjectTop: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 },
+  checkbox: { width: 30, alignItems: 'flex-start', paddingTop: 1 },
+  subjectName: { fontSize: 14.5, fontWeight: '700', color: '#0F172A', lineHeight: 20 },
+  subjectMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 4,
+  },
+  subjectCode: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
+  dot: { fontSize: 12, color: '#CBD5E1' },
+  subjectMeta: { fontSize: 12, color: '#64748B' },
+  statusPillDone: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  statusPillDoneText: { fontSize: 11, fontWeight: '700', color: '#059669' },
+  statusPillWarn: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  statusPillWarnText: { fontSize: 11, fontWeight: '700', color: '#B45309' },
+  scoreStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  scoreCell: { flex: 1 },
+  scoreCellLabel: { fontSize: 10.5, color: '#64748B', fontWeight: '600' },
+  scoreCellValue: { fontSize: 13.5, color: '#0F172A', fontWeight: '700', marginTop: 1 },
+  scoreDivider: { width: 1, height: 24, backgroundColor: '#E2E8F0' },
+  subjectLine: { fontSize: 13, color: '#475569', marginBottom: 12, lineHeight: 19 },
   bold: { fontWeight: '700', color: BLUE },
-  kvRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
-  kvLabel: { fontSize: 12, color: '#6B7280', flex: 1 },
-  kvValue: { fontSize: 13, color: '#111827', fontWeight: '600', marginLeft: 8, flexShrink: 1, textAlign: 'right' },
   linkBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-end',
-    marginTop: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 6,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: '#3B82F6',
+    borderColor: '#BFDBFE',
     gap: 4,
   },
-  linkBtnDone: { borderColor: '#16A34A' },
-  linkBtnText: { color: '#3B82F6', fontSize: 13, fontWeight: '600' },
+  linkBtnDone: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+  linkBtnText: { color: '#1D4ED8', fontSize: 12, fontWeight: '700' },
+  stickyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    paddingBottom: 22,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: -3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 8,
+    gap: 12,
+  },
+  stickyTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
+  stickyClear: { fontSize: 12, fontWeight: '600', color: '#DC2626', marginTop: 2 },
+  resetFilterBtn: {
+    marginTop: 10,
+    backgroundColor: '#1E3A8A',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  resetFilterText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
 
   field: { marginBottom: 10 },
   fieldLabel: { fontSize: 12, fontWeight: '600', color: '#4B5563', marginBottom: 4 },
@@ -1375,31 +1660,66 @@ const styles = StyleSheet.create({
   },
   errorText: { color: '#991B1B', marginLeft: 8, flex: 1, fontSize: 13 },
 
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
-    maxHeight: '75%',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 22,
+    maxHeight: '78%',
   },
-  sheetTitle: { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 10 },
-  sheetItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 4, minHeight: 44 },
-  sheetItemText: { flex: 1, fontSize: 14, color: '#111827' },
-  separator: { height: 1, backgroundColor: '#E5E7EB' },
-
-  modalHeader: {
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 10,
+  },
+  sheetTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
+    marginBottom: 10,
+    gap: 8,
   },
-  modalHeaderTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: '#111827' },
-  modalBody: { padding: 12, paddingBottom: 32 },
-});
+  sheetTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A', flex: 1 },
+  sheetCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    height: 40,
+    marginBottom: 8,
+    gap: 6,
+  },
+  sheetSearchInput: { flex: 1, fontSize: 13.5, color: '#0F172A', paddingVertical: 0 },
+  sheetItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    minHeight: 44,
+    borderRadius: 8,
+  },
+  sheetItemActive: { backgroundColor: '#EFF6FF' },
+  sheetItemText: { flex: 1, fontSize: 14, color: '#1E293B' },
+  sheetItemTextActive: { color: '#1D4ED8', fontWeight: '700' },
+  separator: { height: 1, backgroundColor: '#F1F5F9' },
+  modalBody: { padding: 14, paddingBottom: 32 },
+}));
 
 export default GradeRecognitionScreen;

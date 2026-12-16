@@ -10,6 +10,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Alert,
   Modal,
@@ -26,6 +27,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import * as WebBrowser from 'expo-web-browser';
 import QRCode from 'react-native-qrcode-svg';
+import StudentHeader from '../../components/StudentHeader';
 import onlinePaymentService, {
   Bank,
   KhoanNopTruoc,
@@ -38,6 +40,7 @@ import onlinePaymentService, {
   isQRBank,
 } from '../../services/sinhVien/onlinePaymentService';
 import { errorText, formatMoney } from '../../services/sinhVien/financeMhClient';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 type QRPayload = {
   code: string;
@@ -64,6 +67,7 @@ const toImageUri = (v: string) => {
 };
 
 const OnlinePaymentScreen = () => {
+  useTheme();
   const navigation = useNavigation();
 
   const [banks, setBanks] = useState<Bank[]>([]);
@@ -387,16 +391,14 @@ const OnlinePaymentScreen = () => {
   const st = vanTin.student;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Thanh toán học phí</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Thanh toán học phí"
+        subtitle={totalSelected > 0 ? `Đã chọn: ${formatMoney(totalSelected)} đ` : 'Thanh toán trực tuyến'}
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+        rightDisabled={loading || refreshing}
+      />
 
       {loading ? (
         <View style={styles.center}>
@@ -561,7 +563,8 @@ const OnlinePaymentScreen = () => {
 
       {/* Chọn ngân hàng */}
       <Modal visible={bankPickerOpen} transparent animationType="fade" onRequestClose={() => setBankPickerOpen(false)}>
-        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setBankPickerOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setBankPickerOpen(false)} />
           <View style={styles.modalSheet}>
             <Text style={styles.modalTitle}>Chọn ngân hàng</Text>
             <FlatList
@@ -578,7 +581,7 @@ const OnlinePaymentScreen = () => {
               ItemSeparatorComponent={() => <View style={styles.modalSeparator} />}
             />
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {nopTruocOpen ? (
@@ -637,7 +640,7 @@ const OnlinePaymentScreen = () => {
           </View>
         </View>
       ) : null}
-    </SafeAreaView>
+    </View>
   );
 };
 
@@ -703,7 +706,8 @@ const NopTruocModal = ({
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.sheetBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.sheetBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <Pressable style={{ flex: 1, width: '100%' }} onPress={onClose} />
         <View style={styles.sheet}>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>Thêm khoản nộp trước</Text>
@@ -728,6 +732,7 @@ const NopTruocModal = ({
               style={styles.input}
               keyboardType="number-pad"
               placeholder="Nhập số tiền"
+              placeholderTextColor="#94A3B8"
               value={amount > 0 ? formatMoney(amount) : ''}
               onChangeText={(v) => setAmount(onlyDigits(v))}
             />
@@ -736,6 +741,7 @@ const NopTruocModal = ({
               style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
               multiline
               placeholder="Nhập nội dung"
+              placeholderTextColor="#94A3B8"
               value={content}
               onChangeText={setContent}
             />
@@ -832,6 +838,7 @@ const ChiTietModal = ({
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.sheetBackdrop}>
+        <Pressable style={{ flex: 1, width: '100%' }} onPress={onClose} />
         <View style={[styles.sheet, { maxHeight: '88%' }]}>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle} numberOfLines={2}>
@@ -984,6 +991,7 @@ const QRModal = ({
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.sheetBackdrop}>
+        <Pressable style={{ flex: 1, width: '100%' }} onPress={onClose} />
         <View style={[styles.sheet, { maxHeight: '92%' }]}>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>{paid ? 'Kết quả thanh toán' : 'Quét mã QR để thanh toán'}</Text>
@@ -1073,7 +1081,7 @@ const QRModal = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F3F4F6' },
   header: {
     flexDirection: 'row',
@@ -1284,7 +1292,11 @@ const styles = StyleSheet.create({
   paidBox: { alignItems: 'center', paddingVertical: 24 },
   paidText: { fontSize: 22, fontStyle: 'italic', color: '#059669', fontWeight: '700', marginTop: 8 },
   processingBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: 'rgba(0,0,0,0.5)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1299,6 +1311,6 @@ const styles = StyleSheet.create({
   },
   processingTitle: { marginTop: 12, fontSize: 15, fontWeight: '700', color: '#111827' },
   processingText: { marginTop: 4, fontSize: 12, color: '#6B7280', textAlign: 'center' },
-});
+}));
 
 export default OnlinePaymentScreen;

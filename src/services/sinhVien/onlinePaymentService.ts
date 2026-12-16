@@ -252,10 +252,10 @@ export function mapMaNganHangFull(bankCode: string): string {
   }
 }
 
-/** Legacy 11/2026: "#BIDV#SHB#VTB#VIB#VTB2#VCB#BIDV2#VP#AGRI".indexOf(strNganHang) != -1 */
-const QR_BANKS = '#BIDV#SHB#VTB#VIB#VTB2#VCB#BIDV2#VP#AGRI';
+/** Dùng Set tránh khớp nhầm substring (vd "B" / "V" / "VT" trong chuỗi ghép) */
+const QR_BANK_SET = new Set(['BIDV', 'SHB', 'VTB', 'VIB', 'VTB2', 'VCB', 'BIDV2', 'VP', 'AGRI']);
 export function isQRBank(bankCode: string): boolean {
-  return !!bankCode && QR_BANKS.includes(bankCode);
+  return !!bankCode && QR_BANK_SET.has(bankCode.trim().toUpperCase());
 }
 
 /** requestId cho VietinBank (web dùng randomUUID của Node) */

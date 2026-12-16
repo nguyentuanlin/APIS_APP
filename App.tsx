@@ -1,11 +1,13 @@
   import 'react-native-gesture-handler';
-  import './src/services/chung/browserHeaders'; // Referer/User-Agent/Accept-Language cho API trường (TryRetrieveToken)
+  import './src/config/releaseGuard'; // Tắt debug logs ở bản build production
+  import './src/services/chung/secureStorage'; // Lưu mã hóa Keychain/Keystore cho access_token & SSO tokens
+  import './src/services/chung/browserHeaders'; // Referer/User-Agent/Accept-Language + 30s timeout + bắt 401 toàn cục
   import React, { useEffect } from 'react';
+  import { SafeAreaProvider } from 'react-native-safe-area-context';
   import { NavigationContainer } from '@react-navigation/native';
   import { createNativeStackNavigator } from '@react-navigation/native-stack';
   import { AuthProvider, useAuth } from './src/contexts/AuthContext';
-  // Import final crypto implementation
-  import { FinalCrypto } from './src/utils/finalCrypto';
+  import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
   import { scheduleService } from './src/services/sinhVien/scheduleService';
   import { fcmService } from './src/services/chung/fcmService';
   import LoginScreen from './src/screens/chung/LoginScreen';
@@ -70,26 +72,34 @@
   import MonthlyTicketScreen from './src/screens/sinhVien/MonthlyTicketScreen';
   import GradeRecognitionV3Screen from './src/screens/sinhVien/GradeRecognitionV3Screen';
   import ExamSurveyScreen from './src/screens/sinhVien/ExamSurveyScreen';
-  import { ActivityIndicator, View, StyleSheet } from 'react-native';
+  import SystemBootLoader from './src/components/SystemBootLoader';
+  import ErrorBoundary from './src/components/ErrorBoundary';
+  import NetworkBanner from './src/components/NetworkBanner';
+  import { View } from 'react-native';
   const Stack = createNativeStackNavigator();
 
   function Navigation() {
-    const { isAuthenticated, isLoading, user } = useAuth();
+    const { isAuthenticated, isInitializing, user } = useAuth();
+    const { navTheme, colors } = useTheme();
 
     const isLecturer = user?.userPortal === 'lecturer';
 
     // Preload dữ liệu khi user đã đăng nhập (chỉ áp dụng cho cổng sinh viên)
     useEffect(() => {
       if (isAuthenticated && user && !isLecturer) {
-        // Preload schedule data ngầm để cải thiện performance
-        scheduleService.preloadScheduleData().catch(console.warn);
+        // Trì hoãn preload lịch các tuần sau 3.5s để ưu tiên băng thông tuyệt đối cho boot Dashboard (hồ sơ, điểm GPA, học phí)
+        const preloadTimer = setTimeout(() => {
+          scheduleService.preloadScheduleData().catch(console.warn);
+        }, 3500);
         // Đăng ký nhận push notification (FCM) sau khi đã đăng nhập
         fcmService.init(user).catch(err => console.warn('[FCM] init failed:', err));
+        return () => clearTimeout(preloadTimer);
       }
     }, [isAuthenticated, user, isLecturer]);
 
     return (
-      <NavigationContainer>
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <NavigationContainer theme={navTheme}>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {isAuthenticated ? (
             isLecturer ? (
@@ -180,116 +190,34 @@
             </>
           )}
         </Stack.Navigator>
-        
-        {/* Loading overlay khi đang xử lý auth */}
-        {isLoading && (
-          <View style={styles.loadingOverlay}>
-            <ActivityIndicator size="large" color="#3B82F6" />
-          </View>
-        )}
-      </NavigationContainer>
+        </NavigationContainer>
+
+        {/* Cảnh báo mất kết nối mạng */}
+        <NetworkBanner />
+
+        {/* Hiệu ứng khởi động hệ thống toàn màn hình khi kiểm tra phiên đăng nhập */}
+        <SystemBootLoader
+          visible={isInitializing}
+          progress={0.35}
+          subtitle="CỔNG THÔNG TIN ĐÀO TẠO"
+          statusText="Đang xác thực phiên đăng nhập..."
+        />
+      </View>
     );
   }
 
   export default function App() {
-    // Test crypto functionality
-    React.useEffect(() => {
-      // console.log('🔐 Testing Final Crypto Implementation...');
-      
-      try {
-        const message = 'Hello World';
-        // console.log('Original message:', message);
-        
-        // Test hash functions
-        // console.log('=== Hash Functions ===');
-        // console.log('MD5:', FinalCrypto.md5(message));
-        // console.log('SHA256:', FinalCrypto.sha256(message));
-        // console.log('SHA512:', FinalCrypto.sha512(message));
-        
-        // Test HMAC
-        // console.log('=== HMAC ===');
-        const signature = FinalCrypto.hmacSHA256(message, 'secret-key');
-        // console.log('HMAC-SHA256:', signature);
-        
-        // Test encoding
-        // console.log('=== Encoding ===');
-        const encoded = FinalCrypto.base64Encode(message);
-        const decoded = FinalCrypto.base64Decode(encoded);
-        // console.log('Base64 encoded:', encoded);
-        // console.log('Base64 decoded:', decoded);
-        // console.log('Encoding test passed:', decoded === message);
-        
-        // Test random generation
-        // console.log('=== Random Generation ===');
-        // console.log('Random hex (16 bytes):', FinalCrypto.generateRandomHex(16));
-        // console.log('Random string (20 chars):', FinalCrypto.generateRandomString(20));
-        // console.log('UUID:', FinalCrypto.generateUUID());
-        
-        // Test password hashing
-        // console.log('=== Password Hashing ===');
-        const password = 'mySecurePassword123';
-        const { hash, salt } = FinalCrypto.hashPassword(password);
-        const isValid = FinalCrypto.verifyPassword(password, hash, salt);
-        const isInvalid = FinalCrypto.verifyPassword('wrongPassword', hash, salt);
-        // console.log('Password hash:', hash);
-        // console.log('Salt:', salt);
-        // console.log('Valid password verification:', isValid);
-        // console.log('Invalid password verification:', isInvalid);
-        
-        // Test simple encryption
-        // console.log('=== Simple Encryption ===');
-        const encrypted = FinalCrypto.simpleEncrypt(message, 'encryption-key');
-        const decrypted = FinalCrypto.simpleDecrypt(encrypted, 'encryption-key');
-        // console.log('Encrypted:', encrypted);
-        // console.log('Decrypted:', decrypted);
-        // console.log('Encryption test passed:', decrypted === message);
-        
-        // Test JWT-like tokens
-        // console.log('=== JWT-like Tokens ===');
-        const payload = { userId: 123, username: 'john_doe', role: 'user' };
-        const token = FinalCrypto.createToken(payload, 'jwt-secret', 3600);
-        const verification = FinalCrypto.verifyToken(token, 'jwt-secret');
-        // console.log('Token:', token);
-        // console.log('Token verification:', verification);
-        
-        // Test API signature
-        // console.log('=== API Signature ===');
-        const apiData = JSON.stringify({ action: 'getUserData', userId: 123 });
-        const apiSignature = FinalCrypto.generateApiSignature(apiData, 'api-secret');
-        // console.log('API data:', apiData);
-        // console.log('API signature:', apiSignature);
-        
-        // console.log('✅ All crypto tests passed successfully!');
-        // console.log('🎉 FinalCrypto is ready to use in your app!');
-        
-      } catch (error) {
-        console.error('❌ Error testing crypto:', error);
-      }
-    }, []);
-
     return (
-      <AuthProvider>
-        <Navigation />
-      </AuthProvider>
+      <ErrorBoundary>
+        <SafeAreaProvider>
+          <ThemeProvider>
+            <AuthProvider>
+              <View style={{ flex: 1 }}>
+                <Navigation />
+              </View>
+            </AuthProvider>
+          </ThemeProvider>
+        </SafeAreaProvider>
+      </ErrorBoundary>
     );
   }
-
-  const styles = StyleSheet.create({
-    loadingContainer: {
-      flex: 1,
-      justifyContent: 'center',
-      alignItems: 'center',
-      backgroundColor: '#FFFFFF',
-    },
-    loadingOverlay: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: 'rgba(0, 0, 0, 0.3)',
-      justifyContent: 'center',
-      alignItems: 'center',
-      zIndex: 9999,
-    },
-  });

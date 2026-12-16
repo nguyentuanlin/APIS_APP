@@ -7,6 +7,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { View, Modal, StyleSheet, ActivityIndicator, Text, TouchableOpacity, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { microsoftSSOService, MicrosoftUserInfo } from '../services/chung/microsoftSSOService';
 import { validateMicrosoftConfig } from '../config/microsoftSSOConfig';
@@ -17,6 +18,31 @@ interface MicrosoftSSOWebViewProps {
   onError: (error: Error) => void;
   onCancel: () => void;
 }
+
+const ALLOWED_MS_HOSTS = [
+  'qldt.eaut.edu.vn',
+  'login.microsoftonline.com',
+  'login.live.com',
+  'login.microsoft.com',
+  'account.live.com',
+  'microsoftonline.com',
+  'microsoft.com',
+  'msauth.net',
+  'msftauth.net',
+];
+
+const isTrustedMicrosoftSsoUrl = (rawUrl: string): boolean => {
+  if (!rawUrl || rawUrl === 'about:blank') return true;
+  if (rawUrl.startsWith('myapp://') || rawUrl.startsWith('socialapp://')) return true;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_MS_HOSTS.some((d) => host === d || host.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+};
 
 export const MicrosoftSSOWebView: React.FC<MicrosoftSSOWebViewProps> = ({
   visible,
@@ -51,11 +77,8 @@ export const MicrosoftSSOWebView: React.FC<MicrosoftSSOWebViewProps> = ({
       
       // URL đã có đầy đủ parameters rồi, không cần thêm
       setAuthUrl(url);
-
-      console.log('🚀 Microsoft SSO initialized');
-      console.log('   Auth URL:', url);
     } catch (err: any) {
-      console.error('❌ Failed to initialize Microsoft SSO:', err);
+      console.error('❌ Failed to initialize Microsoft SSO:', err?.message || err);
       setError(err.message);
       onError(err);
     } finally {
@@ -65,14 +88,12 @@ export const MicrosoftSSOWebView: React.FC<MicrosoftSSOWebViewProps> = ({
 
   const handleNavigationStateChange = async (navState: any) => {
     const { url } = navState;
-    
-    console.log('📍 Navigation:', url);
+    if (!url) return;
 
     try {
       // Detect callback từ backend
       // Backend redirect về: myapp://auth?access_token=xxx&...
       if (url.includes('myapp://auth') || url.includes('socialapp://redirect')) {
-        console.log('✅ Detected callback URL');
         
         // Parse URL parameters
         const urlObj = new URL(url);
@@ -140,7 +161,7 @@ export const MicrosoftSSOWebView: React.FC<MicrosoftSSOWebViewProps> = ({
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
     >
-      <View style={styles.container}>
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Đăng nhập Microsoft</Text>
@@ -173,24 +194,18 @@ export const MicrosoftSSOWebView: React.FC<MicrosoftSSOWebViewProps> = ({
           <WebView
             source={{ uri: authUrl }}
             onNavigationStateChange={handleNavigationStateChange}
+            onShouldStartLoadWithRequest={(req) => isTrustedMicrosoftSsoUrl(req.url)}
+            originWhitelist={['https://*', 'myapp://*', 'socialapp://*']}
             startInLoadingState={true}
             javaScriptEnabled={true}
             domStorageEnabled={true}
-            sharedCookiesEnabled={true} // iOS - share cookies
-            thirdPartyCookiesEnabled={true} // Android - allow third-party cookies
-            incognito={false} // Không dùng incognito mode
-            cacheEnabled={true} // Enable cache
-            // Android specific
-            mixedContentMode="always" // Allow mixed content
-            // iOS specific
+            sharedCookiesEnabled={true}
+            thirdPartyCookiesEnabled={true}
+            incognito={false}
+            cacheEnabled={true}
+            mixedContentMode="never"
             allowsInlineMediaPlayback={true}
             mediaPlaybackRequiresUserAction={false}
-            // Inject JavaScript để set cookies nếu cần
-            injectedJavaScriptBeforeContentLoaded={`
-              // Enable cookies
-              document.cookie = "test=1; path=/; SameSite=None; Secure";
-              true;
-            `}
             renderLoading={() => (
               <View style={styles.webViewLoading}>
                 <ActivityIndicator size="large" color="#0078D4" />
@@ -208,7 +223,7 @@ export const MicrosoftSSOWebView: React.FC<MicrosoftSSOWebViewProps> = ({
             style={styles.webView}
           />
         )}
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 };

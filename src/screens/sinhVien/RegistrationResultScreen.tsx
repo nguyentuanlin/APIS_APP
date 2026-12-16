@@ -4,14 +4,13 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Alert,
   Modal,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import { Text } from 'react-native';
 import registrationResultService, { KeHoachDangKy, LopHocPhan } from '../../services/sinhVien/registrationResultService';
 import { ThoiGianItem } from '../../services/sinhVien/appealService';
@@ -23,12 +22,13 @@ import registrationConfirmService, {
   ConfirmHistoryRow,
   ConfirmSourceRow,
 } from '../../services/sinhVien/registrationConfirmService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 /** Hộp xác nhận kết quả đăng ký: danh sách mã sản phẩm (mỗi môn 1 mã) + tiêu đề */
 type ConfirmTarget = { productIds: string[]; title: string };
 
 const RegistrationResultScreen = () => {
-  const navigation = useNavigation();
+  useTheme();
   const [loading, setLoading] = useState(true);
   const [thoiGianList, setThoiGianList] = useState<ThoiGianItem[]>([]);
   const [selectedThoiGian, setSelectedThoiGian] = useState<string | null>(null);
@@ -65,8 +65,8 @@ const RegistrationResultScreen = () => {
     try {
       setLoading(true);
       const data = await registrationResultService.getThoiGianDangKy();
-      // Lọc trùng - chỉ giữ học kỳ chính (không có dấu phẩy)
-      const filteredData = data.filter((item) => !item.THOIGIAN.includes(','));
+      // Giữ đầy đủ cả đợt/học kỳ phụ có dấu phẩy (đồng bộ CongSinhVien & AppealScreen)
+      const filteredData = data.filter((item) => item && item.ID);
       setThoiGianList(filteredData as ThoiGianItem[]);
 
       // Auto select first
@@ -294,36 +294,24 @@ const RegistrationResultScreen = () => {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container}>
-        <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-          <View style={styles.header}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-              <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>Tra cứu kết quả đăng ký</Text>
-            <View style={styles.backButton} />
-          </View>
-        </LinearGradient>
+      <View style={styles.container}>
+        <StudentHeader title="Tra cứu kết quả đăng ký" />
 
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+          <ActivityIndicator size="large" color="#2563EB" />
           <Text style={styles.loadingText}>Đang tải dữ liệu...</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Tra cứu kết quả đăng ký</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Tra cứu kết quả đăng ký"
+        rightIcon="refresh"
+        onRightPress={loadThoiGian}
+      />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         {/* Filter Card */}
@@ -642,6 +630,7 @@ const RegistrationResultScreen = () => {
       {/* Xác nhận kết quả đăng ký */}
       <Modal visible={!!confirmTarget} transparent animationType="slide" onRequestClose={closeConfirm}>
         <View style={styles.modalBackdrop}>
+          <Pressable style={{ flex: 1, width: '100%' }} onPress={closeConfirm} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle} numberOfLines={2}>
@@ -747,14 +736,14 @@ const RegistrationResultScreen = () => {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
   gradient: {
     paddingBottom: 20,
@@ -1094,6 +1083,6 @@ const styles = StyleSheet.create({
   historyRow: { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
   historyAction: { fontSize: 14, fontWeight: '600', color: '#111827' },
   historyMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-});
+}));
 
 export default RegistrationResultScreen;

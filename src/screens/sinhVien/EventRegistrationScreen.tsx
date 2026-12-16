@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Modal,
   Alert,
@@ -12,10 +13,8 @@ import {
   Linking,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import eventService, {
   ChiTietSuKien,
   KeHoachSuKien,
@@ -25,11 +24,11 @@ import eventService, {
   formatThoiGian,
 } from '../../services/sinhVien/eventService';
 import { errorText } from '../../services/sinhVien/utilityMhClient';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 /** Đăng ký - quản lý sự kiện (web /congsinhvien/sukien) */
 const EventRegistrationScreen = () => {
-  const navigation = useNavigation();
-
+  useTheme();
   const [keHoachList, setKeHoachList] = useState<KeHoachSuKien[]>([]);
   const [keHoachId, setKeHoachId] = useState('');
   const [loadingKH, setLoadingKH] = useState(true);
@@ -312,16 +311,12 @@ const EventRegistrationScreen = () => {
   const selectedKH = keHoachList.find((k) => k.id === keHoachId);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Đăng ký sự kiện</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Đăng ký sự kiện"
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+      />
 
       <ScrollView
         style={styles.body}
@@ -443,7 +438,8 @@ const EventRegistrationScreen = () => {
       </ScrollView>
 
       <Modal visible={showPicker} transparent animationType="fade" onRequestClose={() => setShowPicker(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowPicker(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowPicker(false)} />
           <View style={styles.modalBox}>
             <Text style={styles.modalTitle}>Chọn kế hoạch sự kiện</Text>
             <ScrollView style={{ maxHeight: 400 }}>
@@ -464,14 +460,14 @@ const EventRegistrationScreen = () => {
               ))}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -567,6 +563,6 @@ const styles = StyleSheet.create({
   },
   modalItemActive: { backgroundColor: '#EFF6FF' },
   modalItemText: { flex: 1, fontSize: 14, color: '#374151' },
-});
+}));
 
 export default EventRegistrationScreen;

@@ -7,24 +7,14 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const RecruitmentScreen = () => {
-  const navigation = useNavigation();
-
+  useTheme();
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-        >
-          <MaterialIcons name="arrow-back" size={24} color="#1F2937" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Đăng ký trực tuyến</Text>
-        <View style={styles.placeholder} />
-      </View>
+      <StudentHeader title="Đăng ký trực tuyến" />
 
       <ScrollView style={styles.content}>
         <View style={styles.comingSoon}>
@@ -39,10 +29,10 @@ const RecruitmentScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
   header: {
     flexDirection: 'row',
@@ -88,6 +78,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
     textAlign: 'center',
   },
-});
+}));
 
 export default RecruitmentScreen;

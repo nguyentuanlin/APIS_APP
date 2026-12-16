@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { demPhieuChuaTraLoi } from '../../services/sinhVien/examSurveyService';
 import {
   View,
@@ -9,20 +9,30 @@ import {
   Image,
   RefreshControl,
   ActivityIndicator,
-  Platform,
   Modal,
+  StatusBar,
+  PanResponder,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import { LineChart } from 'react-native-chart-kit';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../contexts/AuthContext';
-import CustomDrawer from '../../components/CustomDrawer';
+import { useTheme } from '../../contexts/ThemeContext';
+import CustomDrawer, { CustomDrawerHandle } from '../../components/CustomDrawer';
 import NotificationModal from '../../components/NotificationModal';
+import SystemBootLoader, { BootStepItem } from '../../components/SystemBootLoader';
 import {
   scheduleService,
   ScheduleItem,
   StudentInfo,
 } from '../../services/sinhVien/scheduleService';
+import { gradeService, GradeResponse, GradeItem } from '../../services/sinhVien/gradeService';
+import { examService, ExamScheduleItem } from '../../services/sinhVien/examService';
+import { financeService } from '../../services/sinhVien/financeService';
+import { newsService, NewsItem } from '../../services/chung/newsService';
 import { fcmService } from '../../services/chung/fcmService';
 
 const VN_THU = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
@@ -43,58 +53,91 @@ const QUICK_ACTIONS = [
   { label: 'Tài chính', icon: 'account-balance-wallet', color: '#F59E0B', screen: 'Finance' },
 ];
 
-// Tính năng chính
-const FEATURES = [
-  {
-    title: 'Thời khóa biểu',
-    subtitle: 'Lịch học hôm nay',
-    icon: 'schedule',
-    color: '#3B82F6',
-    screen: 'StudySchedule',
-  },
-  {
-    title: 'Lịch thi',
-    subtitle: 'Lịch thi các môn',
-    icon: 'assignment',
-    color: '#EF4444',
-    screen: 'ExamSchedule',
-  },
-  {
-    title: 'Tra cứu điểm',
-    subtitle: 'Kết quả học tập',
-    icon: 'grade',
-    color: '#10B981',
-    screen: 'GradeLookup',
-  },
-  {
-    title: 'Tài chính',
-    subtitle: 'Học phí & thanh toán',
-    icon: 'account-balance-wallet',
-    color: '#F59E0B',
-    screen: 'Finance',
-  },
-  {
-    title: 'Đăng ký',
-    subtitle: 'Đăng ký môn / nguyện vọng',
-    icon: 'app-registration',
-    color: '#9333EA',
-    screen: 'RegistrationMenu',
-  },
-  {
-    title: 'Văn bản',
-    subtitle: 'Văn bản, quy định',
-    icon: 'description',
-    color: '#0EA5E9',
-    screen: 'Document',
-  },
-];
+const formatVndCompact = (amount: number): string => {
+  if (!amount) return '0 đ';
+  const abs = Math.abs(amount);
+  if (abs >= 1_000_000) {
+    return `${(amount / 1_000_000).toFixed(1).replace(/\.0$/, '')} tr`;
+  }
+  return `${Math.round(amount).toLocaleString('vi-VN')} đ`;
+};
+
+const daysUntilDate = (dateStr: string): number | null => {
+  if (!dateStr) return null;
+  const parts = dateStr.split('/').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return null;
+  const [d, m, y] = parts;
+  const target = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+};
 
 const HomeScreen = () => {
   const navigation = useNavigation();
   const { user } = useAuth();
+  const { isDark, colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
 
   const [showDrawer, setShowDrawer] = useState(false);
+  const drawerRef = useRef<CustomDrawerHandle>(null);
+  const swipeModeRef = useRef<'edge-right' | 'swipe-left' | null>(null);
   const [showNotiModal, setShowNotiModal] = useState(false);
+
+  // Vuốt mượt để mở Menu:
+  // - Vuốt từ mép trái sang phải: menu trượt ra 1-1 theo ngón tay rồi bật mở bằng lò xo
+  // - Vuốt ngang sang trái trên màn hình chính: tự động bật mở menu mượt mà
+  const drawerSwipeResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, g) => {
+          if (showDrawer || bootingDashboard) return false;
+          const absDx = Math.abs(g.dx);
+          const absDy = Math.abs(g.dy);
+          // Ưu tiên tuyệt đối cuộn dọc, chỉ bắt khi vuốt ngang rõ ràng
+          if (absDx < 14 || absDx < absDy * 1.6) return false;
+          // Kéo từ vùng mép trái (<= 56px) sang phải hoặc vuốt phải rõ
+          if (g.dx > 14 && (g.x0 <= 56 || g.dx > 26)) {
+            swipeModeRef.current = 'edge-right';
+            return true;
+          }
+          // Vuốt ngang sang trái rõ ràng
+          if (g.dx < -18) {
+            swipeModeRef.current = 'swipe-left';
+            return true;
+          }
+          return false;
+        },
+        onPanResponderGrant: () => {
+          if (swipeModeRef.current === 'edge-right') {
+            drawerRef.current?.beginOpenDrag();
+          }
+        },
+        onPanResponderMove: (_evt, g) => {
+          if (swipeModeRef.current === 'edge-right') {
+            drawerRef.current?.updateOpenDrag(g.dx);
+          }
+        },
+        onPanResponderRelease: (_evt, g) => {
+          if (swipeModeRef.current === 'edge-right') {
+            drawerRef.current?.endOpenDrag(g.dx, g.vx);
+          } else if (swipeModeRef.current === 'swipe-left') {
+            if (g.dx < -42 || g.vx < -0.3) {
+              setShowDrawer(true);
+            }
+          }
+          swipeModeRef.current = null;
+        },
+        onPanResponderTerminate: (_evt, g) => {
+          if (swipeModeRef.current === 'edge-right') {
+            drawerRef.current?.endOpenDrag(g.dx, 0);
+          }
+          swipeModeRef.current = null;
+        },
+      }),
+    [showDrawer, bootingDashboard],
+  );
   const [unreadNoti, setUnreadNoti] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -102,13 +145,116 @@ const HomeScreen = () => {
   const [studentInfo, setStudentInfo] = useState<StudentInfo | null>(null);
   const [loadingSchedule, setLoadingSchedule] = useState(true);
   const [loadingStudentInfo, setLoadingStudentInfo] = useState(true);
+
+  // Dashboard parity state (giống CongSinhVien)
+  const [gradeData, setGradeData] = useState<GradeResponse | null>(null);
+  const [gpaScale, setGpaScale] = useState<'4' | '10'>('4');
+  const [debtAmount, setDebtAmount] = useState<number | null>(null);
+  const [upcomingExams, setUpcomingExams] = useState<ExamScheduleItem[]>([]);
+  const [latestNews, setLatestNews] = useState<NewsItem[]>([]);
+
   // Nhắc khảo sát sau ca thi còn phiếu chưa trả lời (như cổng SV web mới)
   const [phieuKhaoSat, setPhieuKhaoSat] = useState(0);
+
+  // Chờ tải đủ dữ liệu (hồ sơ, lịch học, điểm GPA, lịch thi, tài chính) mới mở Dashboard
+  const [bootingDashboard, setBootingDashboard] = useState(true);
+  const [bootStepProfile, setBootStepProfile] = useState(false);
+  const [bootStepGrades, setBootStepGrades] = useState(false);
+  const [bootStepWidgets, setBootStepWidgets] = useState(false);
+  const [bootCreep, setBootCreep] = useState(0);
+
+  // Tiến độ mượt tăng nhẹ khi đợi API trường phản hồi (tối đa +0.10, không vượt quá 0.94 trước khi xong)
+  useEffect(() => {
+    if (!bootingDashboard) return;
+    const iv = setInterval(() => {
+      setBootCreep((prev) => (prev < 0.1 ? +(prev + 0.02).toFixed(2) : prev));
+    }, 900);
+    return () => clearInterval(iv);
+  }, [bootingDashboard]);
+
+  const bootSteps = useMemo<BootStepItem[]>(
+    () => [
+      { key: 'profile', label: 'Hồ sơ sinh viên & Lịch học hôm nay', done: bootStepProfile },
+      { key: 'grades', label: 'Bảng điểm & Biểu đồ GPA', done: bootStepGrades },
+      { key: 'widgets', label: 'Lịch thi, Tài chính & Tin tức', done: bootStepWidgets },
+    ],
+    [bootStepProfile, bootStepGrades, bootStepWidgets],
+  );
+
+  const bootProgress = useMemo(() => {
+    const doneCount =
+      (bootStepProfile ? 1 : 0) + (bootStepGrades ? 1 : 0) + (bootStepWidgets ? 1 : 0);
+    if (doneCount === 3) return 1;
+    const base = doneCount === 0 ? 0.24 : doneCount === 1 ? 0.54 : 0.82;
+    return Math.min(0.94, base + bootCreep);
+  }, [bootStepProfile, bootStepGrades, bootStepWidgets, bootCreep]);
+
+  const bootStatusText = useMemo(() => {
+    if (bootStepProfile && bootStepGrades && bootStepWidgets) {
+      return 'Hoàn tất! Đang mở bảng điều khiển...';
+    }
+    if (!bootStepProfile) return 'Đang tải hồ sơ & lịch học...';
+    if (!bootStepGrades) return 'Đang tổng hợp điểm & biểu đồ GPA...';
+    return 'Đang cập nhật lịch thi, học phí & tin tức...';
+  }, [bootStepProfile, bootStepGrades, bootStepWidgets]);
 
   useEffect(() => {
     const unsub = fcmService.subscribe((_inbox, unread) => setUnreadNoti(unread));
     return unsub;
   }, []);
+
+  const loadGradesWidget = useCallback(async () => {
+    try {
+      const data = await gradeService.getGrades();
+      if (data) setGradeData(data);
+    } catch {
+      // Silent fail
+    }
+  }, []);
+
+  const loadOtherWidgets = useCallback(async () => {
+    const [financeRes, semestersRes, newsRes, surveyRes] = await Promise.allSettled([
+      financeService.getFinanceInfo(),
+      examService.getSemesters(),
+      newsService.getNewsList({ pageIndex: 1, pageSize: 5 }),
+      demPhieuChuaTraLoi(),
+    ]);
+
+    if (financeRes.status === 'fulfilled' && financeRes.value) {
+      setDebtAmount(financeRes.value.totalDebt ?? 0);
+    }
+    if (newsRes.status === 'fulfilled' && Array.isArray(newsRes.value)) {
+      setLatestNews(newsRes.value.slice(0, 3));
+    }
+    if (surveyRes.status === 'fulfilled' && typeof surveyRes.value === 'number') {
+      setPhieuKhaoSat(surveyRes.value);
+    }
+    if (semestersRes.status === 'fulfilled' && semestersRes.value.length > 0) {
+      try {
+        const semId = semestersRes.value[0].ID;
+        const examRes = await examService.getExamSchedule(semId);
+        const combined = [...(examRes.rsLichThiCaNhan || []), ...(examRes.rsKeHoachThiChung || [])];
+        const future = combined
+          .filter((ex) => {
+            const d = daysUntilDate(ex.NGAYHOC);
+            return d !== null && d >= 0;
+          })
+          .sort((a, b) => {
+            const da = daysUntilDate(a.NGAYHOC) ?? 999;
+            const db = daysUntilDate(b.NGAYHOC) ?? 999;
+            if (da !== db) return da - db;
+            return (a.GIOBATDAU || 0) * 60 + (a.PHUTBATDAU || 0) - ((b.GIOBATDAU || 0) * 60 + (b.PHUTBATDAU || 0));
+          });
+        setUpcomingExams(future.slice(0, 3));
+      } catch {
+        // Silent fail
+      }
+    }
+  }, []);
+
+  const loadDashboardWidgets = useCallback(async () => {
+    await Promise.all([loadGradesWidget(), loadOtherWidgets()]);
+  }, [loadGradesWidget, loadOtherWidgets]);
 
   const loadToday = useCallback(async () => {
     try {
@@ -138,8 +284,42 @@ const HomeScreen = () => {
   }, []);
 
   useEffect(() => {
-    loadToday();
-  }, [loadToday]);
+    let active = true;
+    let finishTimer: ReturnType<typeof setTimeout> | null = null;
+    // Safety cap 25s để API điểm (KetQuaHocTapCaNhan) luôn kịp tải xong trước khi mở Dashboard
+    const safetyTimer = setTimeout(() => {
+      if (active) setBootingDashboard(false);
+    }, 25000);
+
+    const pProfile = loadToday().finally(() => {
+      if (active) setBootStepProfile(true);
+    });
+    const pGrades = loadGradesWidget().finally(() => {
+      if (active) setBootStepGrades(true);
+    });
+    const pWidgets = loadOtherWidgets().finally(() => {
+      if (active) setBootStepWidgets(true);
+    });
+
+    Promise.allSettled([pProfile, pGrades, pWidgets]).then(() => {
+      clearTimeout(safetyTimer);
+      if (!active) return;
+      // Chờ 2 animation frame để biểu đồ GPA & toàn bộ thẻ render xong phía dưới, rồi giữ 300ms ở 100% trước khi fade-out
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          finishTimer = setTimeout(() => {
+            if (active) setBootingDashboard(false);
+          }, 300);
+        });
+      });
+    });
+
+    return () => {
+      active = false;
+      clearTimeout(safetyTimer);
+      if (finishTimer) clearTimeout(finishTimer);
+    };
+  }, [loadToday, loadGradesWidget, loadOtherWidgets]);
 
   // Khảo sát sau ca thi BẮT BUỘC (UTT 2026-12-14): mỗi lần quay lại trang chủ đếm lại phiếu;
   // còn phiếu thì hộp chặn không đóng được, chỉ có nút "Trả lời ngay".
@@ -151,7 +331,11 @@ const HomeScreen = () => {
 
   const onRefresh = async () => {
     setIsRefreshing(true);
-    await Promise.all([loadToday(), demPhieuChuaTraLoi().then(setPhieuKhaoSat)]);
+    await Promise.all([
+      loadToday(),
+      loadDashboardWidgets(),
+      demPhieuChuaTraLoi().then(setPhieuKhaoSat),
+    ]);
     setIsRefreshing(false);
   };
 
@@ -171,6 +355,110 @@ const HomeScreen = () => {
 
   const studyCount = todaySchedules.filter((s) => s.PHANLOAI !== 'LICHTHI').length;
   const examCount = todaySchedules.filter((s) => s.PHANLOAI === 'LICHTHI').length;
+
+  // Dữ liệu biểu đồ GPA theo học kỳ (tối đa 6 kỳ gần nhất, sắp theo thời gian tăng dần)
+  const gpaChartData = useMemo(() => {
+    const semesters = (gradeData?.DANHSACH_HOCKY || [])
+      .filter((s) => (gpaScale === '4' ? s.DIEMTRUNGBINH_HE4 > 0 : s.DIEMTRUNGBINH_HE10 > 0))
+      .slice()
+      .sort((a, b) => {
+        if (a.NAMHOC !== b.NAMHOC) return a.NAMHOC.localeCompare(b.NAMHOC);
+        return a.HOCKY - b.HOCKY;
+      })
+      .slice(-6);
+
+    if (semesters.length < 2) return null;
+    return {
+      labels: semesters.map((s) => {
+        const yr = s.NAMHOC ? s.NAMHOC.split('_')[0]?.slice(-2) || '' : '';
+        return `HK${s.HOCKY}/${yr}`;
+      }),
+      datasets: [
+        {
+          data: semesters.map((s) =>
+            Number((gpaScale === '4' ? s.DIEMTRUNGBINH_HE4 : s.DIEMTRUNGBINH_HE10).toFixed(2)),
+          ),
+        },
+      ],
+    };
+  }, [gradeData, gpaScale]);
+
+  // Điểm mới nhất từ kỳ gần nhất có điểm
+  const recentGrades = useMemo<GradeItem[]>(() => {
+    const semesters = gradeData?.DANHSACH_HOCKY || [];
+    for (const sem of semesters) {
+      if (sem.DANHSACHDIEM && sem.DANHSACHDIEM.length > 0) {
+        return sem.DANHSACHDIEM.slice(0, 5);
+      }
+    }
+    return [];
+  }, [gradeData]);
+
+  // 4 thẻ KPI học tập (giống KpiSection của CongSinhVien)
+  const kpiCards = useMemo(() => {
+    const tk = gradeData?.THONGKE;
+    const failedCount = gradeData?.HOCPHAN_CHUAHOANTHANH?.length ?? 0;
+    const cards: {
+      title: string;
+      value: string;
+      subtitle: string;
+      icon: string;
+      color: string;
+      screen: string;
+    }[] = [];
+
+    if (tk) {
+      cards.push({
+        title: 'GPA tích lũy',
+        value: tk.DIEMTRUNGBINH_TICHLUY_HE4
+          ? tk.DIEMTRUNGBINH_TICHLUY_HE4.toFixed(2)
+          : tk.DIEMTRUNGBINH_HE4
+            ? tk.DIEMTRUNGBINH_HE4.toFixed(2)
+            : '--',
+        subtitle: `Hệ 10: ${(tk.DIEMTRUNGBINH_TICHLUY_HE10 || tk.DIEMTRUNGBINH_HE10 || 0).toFixed(2)}`,
+        icon: 'insights',
+        color: '#2563EB',
+        screen: 'GradeLookup',
+      });
+      cards.push({
+        title: 'Tín chỉ tích lũy',
+        value: `${tk.SOTINCHI_TICHLUY || 0}`,
+        subtitle: tk.TONGSO_TINCHI ? `Đã học ${tk.TONGSO_TINCHI} TC` : 'Xem chương trình',
+        icon: 'school',
+        color: '#10B981',
+        screen: 'Curriculum',
+      });
+      cards.push({
+        title: 'Học phần nợ',
+        value: `${failedCount}`,
+        subtitle: failedCount > 0 ? 'Cần học / thi lại' : 'Không có môn nợ',
+        icon: failedCount > 0 ? 'warning-amber' : 'check-circle',
+        color: failedCount > 0 ? '#EF4444' : '#059669',
+        screen: 'GradeLookup',
+      });
+    }
+    if (debtAmount !== null) {
+      cards.push({
+        title: 'Công nợ học phí',
+        value: formatVndCompact(debtAmount),
+        subtitle: debtAmount > 0 ? 'Bấm để thanh toán' : 'Đã hoàn thành',
+        icon: 'account-balance-wallet',
+        color: debtAmount > 0 ? '#F59E0B' : '#0D9488',
+        screen: debtAmount > 0 ? 'OnlinePayment' : 'Finance',
+      });
+    }
+    return cards;
+  }, [gradeData, debtAmount]);
+
+  const avatarInitial = (
+    studentInfo?.QLSV_NGUOIHOC_TEN ||
+    user?.fullname ||
+    user?.username ||
+    'S'
+  )
+    .trim()
+    .charAt(0)
+    .toUpperCase() || 'S';
 
   // Stats cards (compact)
   const stats = studentInfo
@@ -210,13 +498,17 @@ const HomeScreen = () => {
     : [];
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[styles.container, { backgroundColor: colors.bg }]}
+      {...drawerSwipeResponder.panHandlers}
+    >
+      <StatusBar barStyle="light-content" />
       {/* Header */}
       <LinearGradient
-        colors={['#3B82F6', '#1E40AF', '#1E3A8A']}
+        colors={colors.headerGradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={styles.headerContainer}
+        style={[styles.headerContainer, { paddingTop: Math.max(insets.top + 10, 44) }]}
       >
         {/* Top bar */}
         <View style={styles.topBar}>
@@ -281,11 +573,7 @@ const HomeScreen = () => {
               <Image source={{ uri: user.avatar }} style={styles.avatar} />
             ) : (
               <LinearGradient colors={['#60A5FA', '#3B82F6']} style={styles.avatarPlaceholder}>
-                <Text style={styles.avatarText}>
-                  {studentInfo
-                    ? studentInfo.QLSV_NGUOIHOC_TEN.charAt(0).toUpperCase()
-                    : (user?.fullname || 'S').charAt(0).toUpperCase()}
-                </Text>
+                <Text style={styles.avatarText}>{avatarInitial}</Text>
               </LinearGradient>
             )}
           </TouchableOpacity>
@@ -296,34 +584,49 @@ const HomeScreen = () => {
         style={styles.content}
         contentContainerStyle={styles.contentContainer}
         refreshControl={
-          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor="#1E3A8A" />
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.accent]}
+          />
         }
         showsVerticalScrollIndicator={false}
       >
         {phieuKhaoSat > 0 && (
           <TouchableOpacity
-            style={styles.surveyBanner}
+            style={[
+              styles.surveyBanner,
+              isDark && { backgroundColor: colors.warningBg, borderColor: 'rgba(251,191,36,0.35)' },
+            ]}
             activeOpacity={0.85}
             onPress={() => navigation.navigate('ExamSurvey' as never)}
           >
-            <MaterialIcons name="assignment-late" size={22} color="#B45309" />
-            <Text style={styles.surveyBannerText}>
+            <MaterialIcons name="assignment-late" size={22} color={colors.warningText} />
+            <Text style={[styles.surveyBannerText, { color: colors.warningText }]}>
               Bạn còn {phieuKhaoSat} phiếu khảo sát sau ca thi chưa trả lời. Bấm để trả lời.
             </Text>
-            <MaterialIcons name="chevron-right" size={22} color="#B45309" />
+            <MaterialIcons name="chevron-right" size={22} color={colors.warningText} />
           </TouchableOpacity>
         )}
         <Modal
-          visible={phieuKhaoSat > 0}
+          visible={phieuKhaoSat > 0 && !bootingDashboard}
           transparent
           animationType="fade"
           onRequestClose={() => {}}
         >
-          <View style={styles.surveyOverlay}>
-            <View style={styles.surveyBox}>
-              <MaterialIcons name="assignment-late" size={40} color="#B45309" />
-              <Text style={styles.surveyBoxTitle}>Khảo sát sau ca thi (bắt buộc)</Text>
-              <Text style={styles.surveyBoxText}>
+          <View style={[styles.surveyOverlay, isDark && { backgroundColor: colors.overlay }]}>
+            <View
+              style={[
+                styles.surveyBox,
+                isDark && { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+              ]}
+            >
+              <MaterialIcons name="assignment-late" size={40} color={colors.warningText} />
+              <Text style={[styles.surveyBoxTitle, { color: colors.text }]}>
+                Khảo sát sau ca thi (bắt buộc)
+              </Text>
+              <Text style={[styles.surveyBoxText, { color: colors.textSecondary }]}>
                 Bạn có {phieuKhaoSat} phiếu khảo sát cần trả lời. Bạn được chọn ngẫu nhiên để đánh giá buổi thi vừa
                 qua, phiếu chỉ mất khoảng 1 phút. Bạn cần trả lời xong mới tiếp tục sử dụng được ứng dụng.
               </Text>
@@ -352,7 +655,7 @@ const HomeScreen = () => {
               <View style={[styles.shortcutIcon, { backgroundColor: a.color }]}>
                 <MaterialIcons name={a.icon as any} size={20} color="#FFFFFF" />
               </View>
-              <Text style={styles.shortcutLabel} numberOfLines={1}>
+              <Text style={[styles.shortcutLabel, { color: colors.textSecondary }]} numberOfLines={1}>
                 {a.label}
               </Text>
             </TouchableOpacity>
@@ -361,18 +664,21 @@ const HomeScreen = () => {
 
         {/* Today banner */}
         <LinearGradient
-          colors={['#EFF6FF', '#DBEAFE']}
+          colors={isDark ? ['#13233D', '#172E52'] : ['#EFF6FF', '#DBEAFE']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
-          style={styles.todayBanner}
+          style={[
+            styles.todayBanner,
+            isDark && { borderWidth: 1, borderColor: colors.border },
+          ]}
         >
-          <View style={styles.todayDateBox}>
-            <Text style={styles.todayDateNum}>{dateInfo.ngayShort}</Text>
-            <Text style={styles.todayDateMon}>{dateInfo.thang}</Text>
+          <View style={[styles.todayDateBox, { backgroundColor: colors.card }]}>
+            <Text style={[styles.todayDateNum, { color: colors.primary }]}>{dateInfo.ngayShort}</Text>
+            <Text style={[styles.todayDateMon, { color: colors.textMuted }]}>{dateInfo.thang}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.todayTitle}>{dateInfo.thu}</Text>
-            <Text style={styles.todaySubtitle}>
+            <Text style={[styles.todayTitle, { color: colors.text }]}>{dateInfo.thu}</Text>
+            <Text style={[styles.todaySubtitle, { color: colors.textSecondary }]}>
               {todaySchedules.length === 0
                 ? 'Tận hưởng ngày học tập của bạn'
                 : examCount > 0 && studyCount > 0
@@ -382,47 +688,78 @@ const HomeScreen = () => {
                 : `${studyCount} lịch học hôm nay`}
             </Text>
           </View>
-          <MaterialCommunityIcons name="school" size={32} color="#1E3A8A" style={{ opacity: 0.4 }} />
+          <MaterialCommunityIcons
+            name="school"
+            size={32}
+            color={colors.primary}
+            style={{ opacity: isDark ? 0.55 : 0.4 }}
+          />
         </LinearGradient>
 
         {/* Lịch hôm nay */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
-            <MaterialIcons name="today" size={20} color="#1E3A8A" />
-            <Text style={styles.sectionTitle}>Lịch hôm nay</Text>
+            <MaterialIcons name="today" size={20} color={colors.primary} />
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Lịch hôm nay</Text>
           </View>
           <TouchableOpacity onPress={() => navigation.navigate('StudySchedule' as never)}>
-            <Text style={styles.linkText}>Xem tất cả</Text>
+            <Text style={[styles.linkText, { color: colors.primary }]}>Xem tất cả</Text>
           </TouchableOpacity>
         </View>
 
         {loadingSchedule ? (
-          <View style={[styles.lichCard, { paddingVertical: 24, alignItems: 'center' }]}>
-            <ActivityIndicator color="#1E3A8A" size="small" />
+          <View
+            style={[
+              styles.lichCard,
+              { paddingVertical: 24, alignItems: 'center', backgroundColor: colors.card },
+            ]}
+          >
+            <ActivityIndicator color={colors.primary} size="small" />
           </View>
         ) : todaySchedules.length === 0 ? (
           <TouchableOpacity
-            style={styles.lichEmpty}
+            style={[
+              styles.lichEmpty,
+              isDark && { backgroundColor: colors.successBg, borderColor: 'rgba(52,211,153,0.28)' },
+            ]}
             onPress={() => navigation.navigate('StudySchedule' as never)}
             activeOpacity={0.85}
           >
-            <View style={styles.lichEmptyIcon}>
+            <View
+              style={[
+                styles.lichEmptyIcon,
+                isDark && { backgroundColor: 'rgba(16,185,129,0.2)' },
+              ]}
+            >
               <MaterialIcons name="event-available" size={28} color="#10B981" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.lichEmptyTitle}>Hôm nay không có lịch</Text>
+              <Text style={[styles.lichEmptyTitle, isDark && { color: '#6EE7B7' }]}>
+                Hôm nay không có lịch
+              </Text>
               <View style={styles.lichEmptySubRow}>
-                <Text style={styles.lichEmptySubtitle}>Hãy tận dụng thời gian để ôn tập</Text>
-                <MaterialCommunityIcons name="book-open-page-variant" size={13} color="#16A34A" />
+                <Text style={[styles.lichEmptySubtitle, isDark && { color: '#A7F3D0' }]}>
+                  Hãy tận dụng thời gian để ôn tập
+                </Text>
+                <MaterialCommunityIcons
+                  name="book-open-page-variant"
+                  size={13}
+                  color={isDark ? '#6EE7B7' : '#16A34A'}
+                />
               </View>
             </View>
           </TouchableOpacity>
         ) : (
           <View style={{ paddingHorizontal: 16 }}>
             {(examCount > 0 || studyCount > 0) && (
-              <View style={styles.lichSummary}>
-                <MaterialIcons name="notifications-active" size={16} color="#1E40AF" />
-                <Text style={styles.lichSummaryText}>
+              <View
+                style={[
+                  styles.lichSummary,
+                  isDark && { backgroundColor: colors.accentSoft, borderColor: colors.accentBorder },
+                ]}
+              >
+                <MaterialIcons name="notifications-active" size={16} color={colors.primary} />
+                <Text style={[styles.lichSummaryText, { color: colors.primary }]}>
                   Hôm nay có{' '}
                   <Text style={{ fontWeight: '800' }}>{todaySchedules.length}</Text>{' '}
                   {examCount > 0 && studyCount > 0
@@ -443,7 +780,15 @@ const HomeScreen = () => {
               return (
                 <TouchableOpacity
                   key={`${s.ID}_${idx}`}
-                  style={[styles.lichItem, { borderLeftColor: stripColor }]}
+                  style={[
+                    styles.lichItem,
+                    {
+                      borderLeftColor: stripColor,
+                      backgroundColor: colors.card,
+                      borderWidth: isDark ? 1 : 0,
+                      borderColor: colors.border,
+                    },
+                  ]}
                   onPress={() =>
                     navigation.navigate(
                       isExam ? ('ExamSchedule' as never) : ('StudySchedule' as never)
@@ -455,15 +800,15 @@ const HomeScreen = () => {
                     <Text style={[styles.lichTimeStart, { color: stripColor }]}>
                       {pad2(gioBd)}:{pad2(phutBd)}
                     </Text>
-                    <View style={styles.lichTimeBar} />
-                    <Text style={styles.lichTimeEnd}>
+                    <View style={[styles.lichTimeBar, { backgroundColor: colors.border }]} />
+                    <Text style={[styles.lichTimeEnd, { color: colors.textMuted }]}>
                       {pad2(gioKt)}:{pad2(phutKt)}
                     </Text>
                   </View>
-                  <View style={styles.lichDivider} />
+                  <View style={[styles.lichDivider, { backgroundColor: colors.border }]} />
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={styles.lichTitle} numberOfLines={2}>
+                      <Text style={[styles.lichTitle, { color: colors.text }]} numberOfLines={2}>
                         {s.TENHOCPHAN || '(Không tên)'}
                       </Text>
                       {isExam && (
@@ -475,30 +820,38 @@ const HomeScreen = () => {
                     <View style={styles.lichMetaRow}>
                       {!!s.TENPHONGHOC && (
                         <View style={styles.lichMetaItem}>
-                          <MaterialIcons name="room" size={11} color="#64748B" />
-                          <Text style={styles.lichMeta}>{s.TENPHONGHOC}</Text>
+                          <MaterialIcons name="room" size={11} color={colors.textMuted} />
+                          <Text style={[styles.lichMeta, { color: colors.textMuted }]}>
+                            {s.TENPHONGHOC}
+                          </Text>
                         </View>
                       )}
                       {!!s.GIANGVIEN && (
                         <View style={styles.lichMetaItem}>
-                          <MaterialIcons name="person" size={11} color="#64748B" />
-                          <Text style={styles.lichMeta} numberOfLines={1}>
+                          <MaterialIcons name="person" size={11} color={colors.textMuted} />
+                          <Text
+                            style={[styles.lichMeta, { color: colors.textMuted }]}
+                            numberOfLines={1}
+                          >
                             {s.GIANGVIEN}
                           </Text>
                         </View>
                       )}
                     </View>
                   </View>
-                  <MaterialIcons name="chevron-right" size={20} color="#94A3B8" />
+                  <MaterialIcons name="chevron-right" size={20} color={colors.textMuted} />
                 </TouchableOpacity>
               );
             })}
             {todaySchedules.length > 3 && (
               <TouchableOpacity
-                style={styles.lichMore}
+                style={[
+                  styles.lichMore,
+                  isDark && { backgroundColor: colors.cardSoft, borderColor: colors.border },
+                ]}
                 onPress={() => navigation.navigate('StudySchedule' as never)}
               >
-                <Text style={styles.lichMoreText}>
+                <Text style={[styles.lichMoreText, { color: colors.primary }]}>
                   + Xem thêm {todaySchedules.length - 3} lịch nữa
                 </Text>
               </TouchableOpacity>
@@ -506,26 +859,336 @@ const HomeScreen = () => {
           </View>
         )}
 
-        {/* Stats cards */}
+        {/* Biểu đồ tiến độ GPA (giống GpaSection của CongSinhVien) */}
+        {gpaChartData && (
+          <View
+            style={[
+              styles.chartCard,
+              {
+                marginTop: 18,
+                backgroundColor: colors.card,
+                borderWidth: isDark ? 1 : 0,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View style={styles.chartHeader}>
+              <View style={styles.sectionTitleRow}>
+                <MaterialIcons name="show-chart" size={20} color={colors.primary} />
+                <Text style={[styles.chartTitle, { color: colors.text }]}>Biểu đồ GPA theo học kỳ</Text>
+              </View>
+              <View style={[styles.scaleToggle, isDark && { backgroundColor: colors.cardSoft }]}>
+                {(['4', '10'] as const).map((sc) => (
+                  <TouchableOpacity
+                    key={sc}
+                    style={[
+                      styles.scaleBtn,
+                      gpaScale === sc && [
+                        styles.scaleBtnActive,
+                        isDark && { backgroundColor: colors.accent },
+                      ],
+                    ]}
+                    onPress={() => setGpaScale(sc)}
+                  >
+                    <Text
+                      style={[
+                        styles.scaleBtnText,
+                        { color: colors.textMuted },
+                        gpaScale === sc && styles.scaleBtnTextActive,
+                      ]}
+                    >
+                      Hệ {sc}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+            <LineChart
+              data={gpaChartData}
+              width={Math.max(screenWidth - 56, 260)}
+              height={176}
+              fromZero
+              yAxisInterval={1}
+              chartConfig={{
+                backgroundColor: colors.card,
+                backgroundGradientFrom: colors.card,
+                backgroundGradientTo: colors.card,
+                decimalPlaces: 2,
+                color: (opacity = 1) =>
+                  isDark
+                    ? `rgba(96, 165, 250, ${opacity})`
+                    : `rgba(37, 99, 235, ${opacity})`,
+                labelColor: () => colors.chartLabel,
+                propsForDots: {
+                  r: '4',
+                  strokeWidth: '2',
+                  stroke: isDark ? '#93C5FD' : '#1E40AF',
+                },
+                propsForBackgroundLines: { stroke: colors.chartGrid },
+              }}
+              bezier
+              style={styles.chartBody}
+            />
+          </View>
+        )}
+
+        {/* KPI Học tập & Tài chính (giống CongSinhVien KpiSection) */}
+        {kpiCards.length > 0 && (
+          <>
+            <View style={[styles.sectionHeader, { marginTop: 18 }]}>
+              <View style={styles.sectionTitleRow}>
+                <MaterialIcons name="analytics" size={20} color={colors.primary} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Tổng quan học tập</Text>
+              </View>
+              <TouchableOpacity onPress={() => navigation.navigate('GradeLookup' as never)}>
+                <Text style={[styles.linkText, { color: colors.primary }]}>Chi tiết</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.statsGrid}>
+              {kpiCards.map((kpi) => (
+                <TouchableOpacity
+                  key={kpi.title}
+                  style={[
+                    styles.statCard,
+                    {
+                      backgroundColor: colors.card,
+                      borderWidth: isDark ? 1 : 0,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                  activeOpacity={0.8}
+                  onPress={() => navigation.navigate(kpi.screen as never)}
+                >
+                  <View style={[styles.statIcon, { backgroundColor: `${kpi.color}20` }]}>
+                    <MaterialIcons name={kpi.icon as any} size={20} color={kpi.color} />
+                  </View>
+                  <Text style={[styles.statValue, { color: colors.text }]} numberOfLines={1}>
+                    {kpi.value}
+                  </Text>
+                  <Text style={[styles.statTitle, { color: colors.textSecondary }]}>{kpi.title}</Text>
+                  <Text style={[styles.statSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
+                    {kpi.subtitle}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        )}
+
+        {/* Lịch thi sắp tới (giống ExamsSection của CongSinhVien) */}
+        {upcomingExams.length > 0 && (
+          <>
+            <View style={[styles.sectionHeader, { marginTop: 18 }]}>
+              <View style={styles.sectionTitleRow}>
+                <MaterialIcons name="event-note" size={20} color={isDark ? '#F87171' : '#DC2626'} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Lịch thi sắp tới</Text>
+              </View>
+              <TouchableOpacity onPress={() => navigation.navigate('ExamSchedule' as never)}>
+                <Text style={[styles.linkText, { color: colors.primary }]}>Xem tất cả</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={{ paddingHorizontal: 16 }}>
+              {upcomingExams.map((ex, idx) => {
+                const days = daysUntilDate(ex.NGAYHOC);
+                const badgeText =
+                  days === 0 ? 'Hôm nay' : days === 1 ? 'Ngày mai' : days != null ? `Còn ${days} ngày` : ex.NGAYHOC;
+                return (
+                  <TouchableOpacity
+                    key={`${ex.ID || ex.NGAYHOC}_${idx}`}
+                    style={[
+                      styles.upcomingExamCard,
+                      {
+                        backgroundColor: colors.card,
+                        borderWidth: isDark ? 1 : 0,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                    activeOpacity={0.85}
+                    onPress={() => navigation.navigate('ExamSchedule' as never)}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.lichTitle, { color: colors.text }]} numberOfLines={2}>
+                        {ex.TENHOCPHAN || '(Không tên)'}
+                      </Text>
+                      <Text style={[styles.upcomingExamMeta, { color: colors.textMuted }]}>
+                        {ex.NGAYHOC} · {examService.formatExamTime(ex)}
+                        {ex.PHONGHOC_TEN || ex.PHONGHOC_MA ? ` · ${ex.PHONGHOC_TEN || ex.PHONGHOC_MA}` : ''}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.countdownPill,
+                        isDark && { backgroundColor: colors.dangerBg },
+                        days === 0 && styles.countdownPillToday,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.countdownText,
+                          isDark && { color: colors.dangerText },
+                          days === 0 && styles.countdownTextToday,
+                        ]}
+                      >
+                        {badgeText}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </>
+        )}
+
+        {/* Điểm mới nhất (giống RecentScoresSection của CongSinhVien) */}
+        {recentGrades.length > 0 && (
+          <>
+            <View style={[styles.sectionHeader, { marginTop: 18 }]}>
+              <View style={styles.sectionTitleRow}>
+                <MaterialIcons name="grade" size={20} color="#10B981" />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Điểm học phần mới nhất</Text>
+              </View>
+              <TouchableOpacity onPress={() => navigation.navigate('GradeLookup' as never)}>
+                <Text style={[styles.linkText, { color: colors.primary }]}>Bảng điểm</Text>
+              </TouchableOpacity>
+            </View>
+            <View
+              style={[
+                styles.listCard,
+                {
+                  backgroundColor: colors.card,
+                  borderWidth: isDark ? 1 : 0,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              {recentGrades.map((g, idx) => {
+                const passed = (g.DIEMHE10 ?? 0) >= 4;
+                return (
+                  <TouchableOpacity
+                    key={`${g.MAHOCPHAN}_${idx}`}
+                    style={[
+                      styles.scoreRow,
+                      idx < recentGrades.length - 1 && [
+                        styles.rowBorder,
+                        { borderBottomColor: colors.borderSubtle },
+                      ],
+                    ]}
+                    onPress={() => navigation.navigate('GradeLookup' as never)}
+                  >
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={[styles.scoreSubject, { color: colors.text }]} numberOfLines={1}>
+                        {g.TENHOCPHAN}
+                      </Text>
+                      <Text style={[styles.scoreMeta, { color: colors.textMuted }]}>
+                        {g.MAHOCPHAN} · {g.SOTINCHI} TC
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.scorePill,
+                        isDark && { backgroundColor: colors.successBg },
+                        !passed && [styles.scorePillFail, isDark && { backgroundColor: colors.dangerBg }],
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.scorePillText,
+                          isDark && { color: colors.successText },
+                          !passed && [styles.scorePillTextFail, isDark && { color: colors.dangerText }],
+                        ]}
+                      >
+                        {typeof g.DIEMHE10 === 'number' ? g.DIEMHE10.toFixed(1) : '--'}
+                        {g.DIEMCHU ? ` (${g.DIEMCHU})` : ''}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </>
+        )}
+
+        {/* Tin tức mới nhất (giống NewsSection của CongSinhVien) */}
+        {latestNews.length > 0 && (
+          <>
+            <View style={[styles.sectionHeader, { marginTop: 18 }]}>
+              <View style={styles.sectionTitleRow}>
+                <MaterialIcons name="article" size={20} color={colors.primary} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Tin tức mới nhất</Text>
+              </View>
+              <TouchableOpacity onPress={() => navigation.navigate('News' as never)}>
+                <Text style={[styles.linkText, { color: colors.primary }]}>Xem tất cả</Text>
+              </TouchableOpacity>
+            </View>
+            <View
+              style={[
+                styles.listCard,
+                {
+                  backgroundColor: colors.card,
+                  borderWidth: isDark ? 1 : 0,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              {latestNews.map((item, idx) => (
+                <TouchableOpacity
+                  key={item.ID || idx}
+                  style={[
+                    styles.newsRow,
+                    idx < latestNews.length - 1 && [
+                      styles.rowBorder,
+                      { borderBottomColor: colors.borderSubtle },
+                    ],
+                  ]}
+                  activeOpacity={0.75}
+                  onPress={() => navigation.navigate('News' as never)}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.newsTitle, { color: colors.text }]} numberOfLines={2}>
+                      {item.TIEUDE}
+                    </Text>
+                    <Text style={[styles.newsDate, { color: colors.textMuted }]}>
+                      {item.NGAYTAO_DD_MM_YYYY || item.NGAYTAO || ''}
+                      {item.DAOTAO_COCAUTOCHUC_TEN ? ` · ${item.DAOTAO_COCAUTOCHUC_TEN}` : ''}
+                    </Text>
+                  </View>
+                  <MaterialIcons name="chevron-right" size={18} color={colors.textMuted} />
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        )}
+
+        {/* Stats cards (Thông tin sinh viên) */}
         {stats.length > 0 && (
           <>
             <View style={[styles.sectionHeader, { marginTop: 18 }]}>
               <View style={styles.sectionTitleRow}>
-                <MaterialIcons name="info" size={20} color="#1E3A8A" />
-                <Text style={styles.sectionTitle}>Thông tin học tập</Text>
+                <MaterialIcons name="info" size={20} color={colors.primary} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Thông tin học tập</Text>
               </View>
             </View>
             <View style={styles.statsGrid}>
               {stats.map((stat, i) => (
-                <View key={i} style={styles.statCard}>
-                  <View style={[styles.statIcon, { backgroundColor: `${stat.color}15` }]}>
+                <View
+                  key={i}
+                  style={[
+                    styles.statCard,
+                    {
+                      backgroundColor: colors.card,
+                      borderWidth: isDark ? 1 : 0,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.statIcon, { backgroundColor: `${stat.color}20` }]}>
                     <MaterialIcons name={stat.icon as any} size={20} color={stat.color} />
                   </View>
-                  <Text style={styles.statValue} numberOfLines={1}>
+                  <Text style={[styles.statValue, { color: colors.text }]} numberOfLines={1}>
                     {stat.value}
                   </Text>
-                  <Text style={styles.statTitle}>{stat.title}</Text>
-                  <Text style={styles.statSubtitle} numberOfLines={1}>
+                  <Text style={[styles.statTitle, { color: colors.textSecondary }]}>{stat.title}</Text>
+                  <Text style={[styles.statSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
                     {stat.subtitle}
                   </Text>
                 </View>
@@ -534,47 +1197,24 @@ const HomeScreen = () => {
           </>
         )}
 
-        {/* Tính năng chính */}
-        <View style={[styles.sectionHeader, { marginTop: 18 }]}>
-          <View style={styles.sectionTitleRow}>
-            <MaterialCommunityIcons name="apps" size={20} color="#1E3A8A" />
-            <Text style={styles.sectionTitle}>Tính năng chính</Text>
-          </View>
-          <Text style={styles.sectionCount}>{FEATURES.length} mục</Text>
-        </View>
-        <View style={styles.featuresGrid}>
-          {FEATURES.map((f) => (
-            <TouchableOpacity
-              key={f.title}
-              style={styles.featureCard}
-              onPress={() => navigation.navigate(f.screen as never)}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.featureAccent, { backgroundColor: f.color }]} />
-              <View style={styles.featureBody}>
-                <View style={[styles.featureIcon, { backgroundColor: f.color }]}>
-                  <MaterialIcons name={f.icon as any} size={26} color="#FFFFFF" />
-                </View>
-                <Text style={styles.featureTitle} numberOfLines={2}>
-                  {f.title}
-                </Text>
-                <Text style={styles.featureSubtitle} numberOfLines={2}>
-                  {f.subtitle}
-                </Text>
-                <View style={styles.featureFooter}>
-                  <View style={{ flex: 1 }} />
-                  <MaterialIcons name="arrow-forward" size={14} color={f.color} />
-                </View>
-              </View>
-            </TouchableOpacity>
-          ))}
-        </View>
-
         <View style={{ height: 24 }} />
       </ScrollView>
 
-      <CustomDrawer visible={showDrawer} onClose={() => setShowDrawer(false)} navigation={navigation} />
+      <CustomDrawer
+        ref={drawerRef}
+        visible={showDrawer}
+        onOpen={() => setShowDrawer(true)}
+        onClose={() => setShowDrawer(false)}
+        navigation={navigation}
+      />
       <NotificationModal visible={showNotiModal} onClose={() => setShowNotiModal(false)} />
+      <SystemBootLoader
+        visible={bootingDashboard}
+        progress={bootProgress}
+        subtitle="CỔNG THÔNG TIN SINH VIÊN"
+        statusText={bootStatusText}
+        steps={bootSteps}
+      />
     </View>
   );
 };
@@ -584,7 +1224,7 @@ const styles = StyleSheet.create({
 
   // Header
   headerContainer: {
-    paddingTop: Platform.OS === 'ios' ? 50 : 36,
+    paddingTop: 44,
     paddingBottom: 24,
     paddingHorizontal: 16,
     borderBottomLeftRadius: 24,
@@ -854,51 +1494,6 @@ const styles = StyleSheet.create({
   statTitle: { fontSize: 11, color: '#64748B', fontWeight: '600', marginTop: 2 },
   statSubtitle: { fontSize: 10, color: '#94A3B8', marginTop: 1 },
 
-  // Features
-  featuresGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12 },
-  featureCard: {
-    width: '46.5%',
-    margin: '1.75%',
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOpacity: 0.07,
-    shadowOffset: { width: 0, height: 3 },
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  featureAccent: { height: 4, width: '100%' },
-  featureBody: { padding: 14, alignItems: 'flex-start' },
-  featureIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowOffset: { width: 0, height: 3 },
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  featureTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
-    lineHeight: 18,
-  },
-  featureSubtitle: { fontSize: 11, color: '#64748B', marginTop: 4, minHeight: 28 },
-  featureFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '100%',
-    marginTop: 8,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
   surveyBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -918,6 +1513,99 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 24,
   },
+  chartCard: {
+    marginHorizontal: 16,
+    marginTop: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 5,
+    elevation: 2,
+  },
+  chartHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  chartTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
+  scaleToggle: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 8,
+    padding: 2,
+  },
+  scaleBtn: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  scaleBtnActive: { backgroundColor: '#1E40AF' },
+  scaleBtnText: { fontSize: 11, fontWeight: '600', color: '#475569' },
+  scaleBtnTextActive: { color: '#FFFFFF' },
+  chartBody: { borderRadius: 10, marginLeft: -12 },
+  upcomingExamCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+    borderLeftWidth: 4,
+    borderLeftColor: '#EF4444',
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  upcomingExamMeta: { fontSize: 11, color: '#64748B', marginTop: 4 },
+  countdownPill: {
+    backgroundColor: '#FEF2F2',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  countdownPillToday: { backgroundColor: '#EF4444' },
+  countdownText: { fontSize: 11, fontWeight: '700', color: '#DC2626' },
+  countdownTextToday: { color: '#FFFFFF' },
+  listCard: {
+    marginHorizontal: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  rowBorder: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  scoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 11,
+  },
+  scoreSubject: { fontSize: 13, fontWeight: '600', color: '#0F172A' },
+  scoreMeta: { fontSize: 11, color: '#64748B', marginTop: 2 },
+  scorePill: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  scorePillFail: { backgroundColor: '#FEF2F2' },
+  scorePillText: { fontSize: 12, fontWeight: '700', color: '#059669' },
+  scorePillTextFail: { color: '#DC2626' },
+  newsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 11,
+  },
+  newsTitle: { fontSize: 13, fontWeight: '600', color: '#0F172A', lineHeight: 18 },
+  newsDate: { fontSize: 11, color: '#64748B', marginTop: 3 },
   surveyBox: { width: '100%', maxWidth: 380, backgroundColor: '#fff', borderRadius: 16, padding: 22, alignItems: 'center' },
   surveyBoxTitle: { marginTop: 10, fontSize: 17, fontWeight: '700', color: '#0F172A', textAlign: 'center' },
   surveyBoxText: { marginTop: 8, fontSize: 14, color: '#475569', textAlign: 'center', lineHeight: 20 },

@@ -9,6 +9,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Alert,
   Modal,
@@ -18,10 +19,8 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import certificateRequestService, {
   type ChoXuLyItem,
   type DanhGiaLevel,
@@ -32,6 +31,7 @@ import certificateRequestService, {
   type PhanLoaiItem,
   type TinNhanItem,
 } from '../../services/sinhVien/certificateRequestService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const TAB_DICHVU = '__dichvu';
 const TAB_DAGUI = '__dagui';
@@ -239,8 +239,7 @@ const StarRating = ({ item, levels }: { item: DaXuLyItem; levels: DanhGiaLevel[]
 };
 
 const CertificateRequestScreen = () => {
-  const navigation = useNavigation();
-
+  useTheme();
   const [phanLoai, setPhanLoai] = useState<PhanLoaiItem[]>([]);
   const [phanLoaiId, setPhanLoaiId] = useState('');
   const [phanLoaiOpen, setPhanLoaiOpen] = useState(false);
@@ -539,18 +538,12 @@ const CertificateRequestScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            Xin giấy xác nhận
-          </Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Xin giấy xác nhận"
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+      />
 
       <ScrollView
         style={styles.body}
@@ -608,7 +601,8 @@ const CertificateRequestScreen = () => {
 
       {/* Chọn phân loại */}
       <Modal visible={phanLoaiOpen} transparent animationType="fade" onRequestClose={() => setPhanLoaiOpen(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setPhanLoaiOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPhanLoaiOpen(false)} />
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Phân loại dịch vụ</Text>
             <ScrollView style={{ maxHeight: 420 }}>
@@ -623,23 +617,16 @@ const CertificateRequestScreen = () => {
               ))}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* Hộp gửi thông tin */}
       <Modal visible={!!target} animationType="slide" onRequestClose={() => setTarget(null)}>
-        <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-          <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-            <View style={styles.header}>
-              <TouchableOpacity onPress={() => setTarget(null)} style={styles.backButton}>
-                <MaterialIcons name="close" size={24} color="#FFFFFF" />
-              </TouchableOpacity>
-              <Text style={styles.headerTitle} numberOfLines={1}>
-                {target?.title || 'Giấy tờ'}
-              </Text>
-              <View style={styles.backButton} />
-            </View>
-          </LinearGradient>
+        <View style={styles.container}>
+          <StudentHeader
+            title={target?.title || 'Giấy tờ'}
+            onBack={() => setTarget(null)}
+          />
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
               {formLoading ? (
@@ -696,14 +683,14 @@ const CertificateRequestScreen = () => {
               ) : null}
             </ScrollView>
           </KeyboardAvoidingView>
-        </SafeAreaView>
+        </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -851,6 +838,6 @@ const styles = StyleSheet.create({
   sheetItem: { paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: 1, borderTopColor: '#F3F4F6' },
   sheetItemActive: { backgroundColor: '#EFF6FF' },
   sheetItemText: { fontSize: 14, color: '#111827' },
-});
+}));
 
 export default CertificateRequestScreen;

@@ -12,6 +12,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { Text } from 'react-native';
 import { CourseClass } from '../services/sinhVien/courseRegistrationService';
 import courseRegistrationService from '../services/sinhVien/courseRegistrationService';
+import { useTheme, createAdaptiveStyleSheet } from '../contexts/ThemeContext';
 
 // Interface cho lịch học
 interface ClassSchedule {
@@ -60,6 +61,7 @@ const CourseClassModal: React.FC<CourseClassModalProps> = ({
   onRegister,
   isRegistered = false,
 }) => {
+  useTheme();
   const [schedule, setSchedule] = useState<ClassSchedule[]>([]);
   const [loadingSchedule, setLoadingSchedule] = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
@@ -312,7 +314,7 @@ const CourseClassModal: React.FC<CourseClassModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F3F4F6',
@@ -532,6 +534,6 @@ const styles = StyleSheet.create({
   instructorColumn: {
     width: 120,
   },
-});
+}));
 
 export default CourseClassModal;

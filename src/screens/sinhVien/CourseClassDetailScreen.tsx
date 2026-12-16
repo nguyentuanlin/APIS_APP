@@ -7,15 +7,15 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import StudentHeader from '../../components/StudentHeader';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { Text } from 'react-native';
 import courseRegistrationService, {
   CourseClass,
   ClassAttribute,
 } from '../../services/sinhVien/courseRegistrationService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 /** Tham số điều hướng màn 'CourseClassDetail' */
 export type CourseClassDetailParams = {
@@ -61,6 +61,7 @@ interface ClassSchedule {
 }
 
 const CourseClassDetailScreen = () => {
+  useTheme();
   const navigation = useNavigation();
   const route = useRoute<RouteProp<{ CourseClassDetail: CourseClassDetailParams }, 'CourseClassDetail'>>();
   const { courseClass, isRegistered, planId, courseId, programId } = route.params;
@@ -267,16 +268,11 @@ const CourseClassDetailScreen = () => {
     Number(courseClass.SOTHUCTEDANGKYHOC) >= Number(courseClass.SOLUONGDUKIENHOC);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Chi tiết lớp học phần</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Chi tiết lớp học phần"
+        subtitle={courseClass.MALOP || undefined}
+      />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         {/* Class Info */}
@@ -398,56 +394,50 @@ const CourseClassDetailScreen = () => {
               </TouchableOpacity>
             </View>
           ) : schedule.length > 0 ? (
-            <View style={styles.scheduleContainer}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={styles.scheduleTable}>
-                  {/* Table Header */}
-                  <View style={styles.tableHeader}>
-                    <Text style={[styles.tableHeaderCell, styles.sttColumn]}>STT</Text>
-                    <Text style={[styles.tableHeaderCell, styles.sessionColumn]}>Buổi học</Text>
-                    <Text style={[styles.tableHeaderCell, styles.dateColumn]}>Ngày bắt đầu</Text>
-                    <Text style={[styles.tableHeaderCell, styles.dateColumn]}>Ngày kết thúc</Text>
-                    <Text style={[styles.tableHeaderCell, styles.dayColumn]}>Thứ</Text>
-                    <Text style={[styles.tableHeaderCell, styles.periodColumn]}>Số tiết</Text>
-                    <Text style={[styles.tableHeaderCell, styles.periodColumn]}>Tiết bắt đầu</Text>
-                    <Text style={[styles.tableHeaderCell, styles.periodColumn]}>Tiết kết thúc</Text>
-                    <Text style={[styles.tableHeaderCell, styles.timeColumn]}>Giờ, phút bắt đầu</Text>
-                    <Text style={[styles.tableHeaderCell, styles.timeColumn]}>Giờ, phút kết thúc</Text>
-                    <Text style={[styles.tableHeaderCell, styles.roomColumn]}>Phòng học</Text>
-                    <Text style={[styles.tableHeaderCell, styles.instructorColumn]}>Giảng viên</Text>
-                    <Text style={[styles.tableHeaderCell, styles.typeColumn]}>Kiểu học</Text>
-                  </View>
-
-                  {/* Table Rows */}
-                  {schedule.map((item, index) => (
-                    <View key={index} style={styles.tableRow}>
-                      <Text style={[styles.tableCell, styles.sttColumn]}>{index + 1}</Text>
-                      <Text style={[styles.tableCell, styles.sessionColumn]}>{item.BUOIHOC}</Text>
-                      <Text style={[styles.tableCell, styles.dateColumn]}>
-                        {courseRegistrationService.formatDate(item.NGAYBATDAU)}
+            <View style={{ gap: 8 }}>
+              {schedule.map((item, index) => (
+                <View key={index} style={styles.sessionCard}>
+                  <View style={styles.sessionHead}>
+                    <View style={styles.sessionBadge}>
+                      <Text style={styles.sessionBadgeText}>
+                        {item.BUOIHOC || `Buổi ${index + 1}`}
                       </Text>
-                      <Text style={[styles.tableCell, styles.dateColumn]}>
-                        {courseRegistrationService.formatDate(item.NGAYKETTHUC)}
-                      </Text>
-                      <Text style={[styles.tableCell, styles.dayColumn]}>
-                        {item.THU} - {courseRegistrationService.formatDate(item.NGAYHOC)}
-                      </Text>
-                      <Text style={[styles.tableCell, styles.periodColumn]}>{item.SOTIET}</Text>
-                      <Text style={[styles.tableCell, styles.periodColumn]}>{item.TIETBATDAU}</Text>
-                      <Text style={[styles.tableCell, styles.periodColumn]}>{item.TIETKETTHUC}</Text>
-                      <Text style={[styles.tableCell, styles.timeColumn]}>
-                        {item.GIOBATDAU}:{String(item.PHUTBATDAU ?? 0).padStart(2, '0')}
-                      </Text>
-                      <Text style={[styles.tableCell, styles.timeColumn]}>
-                        {item.GIOKETTHUC}:{String(item.PHUTKETTHUC ?? 0).padStart(2, '0')}
-                      </Text>
-                      <Text style={[styles.tableCell, styles.roomColumn]}>{item.TENPHONGHOC}</Text>
-                      <Text style={[styles.tableCell, styles.instructorColumn]}>{item.GIANGVIEN}</Text>
-                      <Text style={[styles.tableCell, styles.typeColumn]}>{item.THUOCTINH_TEN}</Text>
                     </View>
-                  ))}
+                    <Text style={styles.sessionDate}>
+                      {item.THU} · {courseRegistrationService.formatDate(item.NGAYHOC)}
+                    </Text>
+                    {!!item.THUOCTINH_TEN && (
+                      <View style={styles.sessionTypePill}>
+                        <Text style={styles.sessionTypeText}>{item.THUOCTINH_TEN}</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.sessionMetaGrid}>
+                    <View style={styles.sessionChip}>
+                      <MaterialIcons name="schedule" size={14} color="#1D4ED8" />
+                      <Text style={styles.sessionChipText}>
+                        Tiết {item.TIETBATDAU}–{item.TIETKETTHUC} ({item.GIOBATDAU}:
+                        {String(item.PHUTBATDAU ?? 0).padStart(2, '0')}–{item.GIOKETTHUC}:
+                        {String(item.PHUTKETTHUC ?? 0).padStart(2, '0')})
+                      </Text>
+                    </View>
+                    {!!item.TENPHONGHOC && (
+                      <View style={styles.sessionChip}>
+                        <MaterialIcons name="room" size={14} color="#059669" />
+                        <Text style={styles.sessionChipText}>{item.TENPHONGHOC}</Text>
+                      </View>
+                    )}
+                    {!!item.GIANGVIEN && (
+                      <View style={styles.sessionChip}>
+                        <MaterialIcons name="person" size={14} color="#64748B" />
+                        <Text style={styles.sessionChipText}>
+                          {String(item.GIANGVIEN).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                 </View>
-              </ScrollView>
+              ))}
             </View>
           ) : (
             <View style={styles.emptyContainer}>
@@ -489,14 +479,14 @@ const CourseClassDetailScreen = () => {
           </TouchableOpacity>
         )}
       </View>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
   gradient: {
     paddingBottom: 20,
@@ -688,11 +678,52 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   actionContainer: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 26,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
+    borderTopColor: '#E2E8F0',
   },
+  sessionCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  sessionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  sessionBadge: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  sessionBadgeText: { fontSize: 11.5, fontWeight: '700', color: '#1D4ED8' },
+  sessionDate: { flex: 1, fontSize: 13.5, fontWeight: '700', color: '#0F172A' },
+  sessionTypePill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  sessionTypeText: { fontSize: 11, fontWeight: '600', color: '#475569' },
+  sessionMetaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  sessionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 7,
+  },
+  sessionChipText: { fontSize: 12, color: '#334155', fontWeight: '500' },
   registeredContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -751,6 +782,6 @@ const styles = StyleSheet.create({
   groupOptionFull: { opacity: 0.5 },
   groupOptionTitle: { fontSize: 14, fontWeight: '600', color: '#111827' },
   groupOptionMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-});
+}));
 
 export default CourseClassDetailScreen;

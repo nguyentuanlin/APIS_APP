@@ -11,6 +11,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Image,
   Alert,
@@ -25,6 +26,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import profileService, {
   type ProfileDanhMucItem,
   type ProfileField,
@@ -39,6 +41,7 @@ import {
   type HsPickedFile,
   type HsStoredFile,
 } from '../../services/sinhVien/hsUploadService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 type Issue = { id: string; label: string; message: string };
 
@@ -87,6 +90,7 @@ const SelectField = ({
   options,
   placeholder,
   loading,
+  disabled,
   hasError,
   onChange,
 }: {
@@ -95,6 +99,7 @@ const SelectField = ({
   options: ProfileDanhMucItem[];
   placeholder: string;
   loading?: boolean;
+  disabled?: boolean;
   hasError?: boolean;
   onChange: (v: string) => void;
 }) => {
@@ -107,8 +112,10 @@ const SelectField = ({
   return (
     <>
       <TouchableOpacity
-        style={[styles.selectBox, hasError && styles.inputError]}
+        disabled={disabled}
+        style={[styles.selectBox, hasError && styles.inputError, disabled && styles.inputReadonly]}
         onPress={() => {
+          if (disabled) return;
           setQ('');
           setOpen(true);
         }}
@@ -119,8 +126,9 @@ const SelectField = ({
         <MaterialIcons name="arrow-drop-down" size={24} color="#6B7280" />
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setOpen(false)}>
-          <TouchableOpacity activeOpacity={1} style={styles.sheet}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
+          <View style={styles.sheet}>
             <Text style={styles.sheetTitle} numberOfLines={2}>
               {label}
             </Text>
@@ -157,8 +165,8 @@ const SelectField = ({
               ))}
               {shown.length === 0 ? <Text style={styles.emptyText}>Không có dữ liệu</Text> : null}
             </ScrollView>
-          </TouchableOpacity>
-        </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
     </>
   );
@@ -315,6 +323,7 @@ const FileField = ({ field }: { field: ProfileField }) => {
 };
 
 const ProfileDetailScreen = () => {
+  useTheme();
   const navigation = useNavigation();
 
   const [student, setStudent] = useState<SelfProfileStudent | null>(null);
@@ -680,6 +689,7 @@ const ProfileDetailScreen = () => {
           options={o.options}
           placeholder={o.placeholder}
           loading={f.rawType !== 'LIST' && tinhThanh === null}
+          disabled={!f.editable}
           hasError={hasError}
           onChange={(v) => setValue(f, v)}
         />
@@ -724,18 +734,16 @@ const ProfileDetailScreen = () => {
   );
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => confirmDiscard(() => navigation.goBack())} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Tự nhập hồ sơ</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Tự nhập hồ sơ"
+        onBack={() => confirmDiscard(() => navigation.goBack())}
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+        rightDisabled={loading || refreshing}
+      />
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           style={styles.body}
           contentContainerStyle={{ paddingBottom: 32 }}
@@ -858,7 +866,8 @@ const ProfileDetailScreen = () => {
 
       {/* Chọn kế hoạch */}
       <Modal visible={planOpen} transparent animationType="fade" onRequestClose={() => setPlanOpen(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setPlanOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPlanOpen(false)} />
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Kế hoạch nhập hồ sơ</Text>
             <ScrollView style={{ maxHeight: 420 }}>
@@ -873,12 +882,13 @@ const ProfileDetailScreen = () => {
               ))}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* Thông báo trường thông tin lỗi */}
       <Modal visible={!!issues} transparent animationType="fade" onRequestClose={() => setIssues(null)}>
         <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setIssues(null)} />
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Thông báo</Text>
             <ScrollView style={{ maxHeight: 360, paddingHorizontal: 16 }}>
@@ -894,11 +904,11 @@ const ProfileDetailScreen = () => {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F3F4F6' },
   header: {
     flexDirection: 'row',
@@ -1028,6 +1038,6 @@ const styles = StyleSheet.create({
   sheetItemActive: { backgroundColor: '#EFF6FF' },
   sheetItemText: { fontSize: 14, color: '#111827' },
   issueText: { fontSize: 13, color: '#111827', paddingVertical: 4 },
-});
+}));
 
 export default ProfileDetailScreen;

@@ -102,7 +102,9 @@ interface CachedData<T> {
 
 class ScheduleService {
   private scheduleCache = new Map<string, CachedData<ScheduleItem[]>>();
+  private scheduleInFlight = new Map<string, Promise<ScheduleItem[]>>();
   private studentInfoCache: CachedData<StudentInfo> | null = null;
+  private studentInfoInFlight: Promise<StudentInfo | null> | null = null;
   private async getAuthToken(): Promise<string> {
     try {
       let token = await AsyncStorage.getItem('access_token');
@@ -230,60 +232,71 @@ class ScheduleService {
         return storageCache.data;
       }
 
-      // Không có cache, gọi API
-      // console.log('[ScheduleService] 🌐 Fetching schedule from API');
-      const token = await this.getAuthToken();
-      const userId = await this.getUserId();
-      
-      const requestBody = {
-        strChucNang_Id: "B46109CD333D4E3DAC50D43E8607ED46",
-        strNgayBatDau: startDate, // Format: "23/03/2026"
-        strNgayKetThuc: endDate,  // Format: "29/03/2026"
-        strNguoiThucHien_Id: userId,
-        strQLSV_NguoiHoc_Id: userId,
-        iM: 'ChaoLong'
-      };
-      
-      const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/IUPc4pzv4x4eJVQiSMnn8bUP`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          A: AE(JSON.stringify(requestBody), 'IUPc4pzv4x4eJVQiSMnn8bUP')
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+      // Gộp các request trùng ngày đang chạy song song
+      const existingReq = this.scheduleInFlight.get(cacheKey);
+      if (existingReq) {
+        return existingReq;
       }
 
-      const temp = await response.json();
-      
-      if (!temp.Success) {
-        throw new Error(temp.Message || 'Lỗi khi lấy lịch học');
-      }
+      const reqPromise = (async () => {
+        try {
+          // Không có cache, gọi API
+          const token = await this.getAuthToken();
+          const userId = await this.getUserId();
 
-      // Giải mã dữ liệu từ response
-      const dataLichHoc = AD(temp.Data.B, requestBody.iM);
-      
-      if (!dataLichHoc) { 
-        throw new Error('Không thể giải mã dữ liệu lịch học');
-      }
+          const requestBody = {
+            strChucNang_Id: "B46109CD333D4E3DAC50D43E8607ED46",
+            strNgayBatDau: startDate, // Format: "23/03/2026"
+            strNgayKetThuc: endDate,  // Format: "29/03/2026"
+            strNguoiThucHien_Id: userId,
+            strQLSV_NguoiHoc_Id: userId,
+            iM: 'ChaoLong'
+          };
 
-      // console.log('[ScheduleService] 📦 Decrypted data:', dataLichHoc);
-      const scheduleData = JSON.parse(dataLichHoc);
-      // console.log('[ScheduleService] 📅 Parsed schedule data:', scheduleData);
-      // Lưu vào cache
-      const cachedData: CachedData<ScheduleItem[]> = {
-        data: scheduleData,
-        timestamp: Date.now(),
-      };
-      this.scheduleCache.set(cacheKey, cachedData);
-      await this.saveCacheToStorage(cacheKey, scheduleData);
+          const response = await fetch(`${API_HOSTS.sinhVien}/SV_ThongTin_MH/IUPc4pzv4x4eJVQiSMnn8bUP`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              A: AE(JSON.stringify(requestBody), 'IUPc4pzv4x4eJVQiSMnn8bUP')
+            }),
+          });
 
-      return scheduleData;
+          if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+          }
+
+          const temp = await response.json();
+
+          if (!temp.Success) {
+            throw new Error(temp.Message || 'Lỗi khi lấy lịch học');
+          }
+
+          // Giải mã dữ liệu từ response
+          const dataLichHoc = AD(temp.Data.B, requestBody.iM);
+
+          if (!dataLichHoc) {
+            throw new Error('Không thể giải mã dữ liệu lịch học');
+          }
+
+          const scheduleData = JSON.parse(dataLichHoc);
+          const cachedData: CachedData<ScheduleItem[]> = {
+            data: scheduleData,
+            timestamp: Date.now(),
+          };
+          this.scheduleCache.set(cacheKey, cachedData);
+          await this.saveCacheToStorage(cacheKey, scheduleData);
+
+          return scheduleData;
+        } finally {
+          this.scheduleInFlight.delete(cacheKey);
+        }
+      })();
+
+      this.scheduleInFlight.set(cacheKey, reqPromise);
+      return await reqPromise;
     } catch (error) {
       console.error('[ScheduleService] ❌ Error fetching personal schedule:', error);
       throw error;
@@ -309,38 +322,51 @@ class ScheduleService {
         return storageCache.data;
       }
 
-      // Ưu tiên POST encrypted (hoạt động trên cả CMCU & EAUT)
-      let studentData = await this.fetchStudentInfoEncrypted();
+      // Gộp các lệnh gọi getStudentInfo() đồng thời (HomeScreen, GradeService, Preload)
+      if (this.studentInfoInFlight) {
+        return await this.studentInfoInFlight;
+      }
 
-      // Fallback 1: GET cũ (chỉ CMCU có)
-      if (!studentData) {
-        const token = await this.getAuthToken();
-        const response = await fetch(`${BASE_URL}/LayThongTinChuongTrinhHoc`, {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (response.ok) {
-          const result: ApiResponse<StudentInfo> = await response.json();
-          if (result.Success) {
-            studentData = result.Data?.[0] || null;
+      this.studentInfoInFlight = (async () => {
+        try {
+          // Ưu tiên POST encrypted (hoạt động trên cả CMCU & EAUT)
+          let studentData = await this.fetchStudentInfoEncrypted();
+
+          // Fallback 1: GET cũ (chỉ CMCU có)
+          if (!studentData) {
+            const token = await this.getAuthToken();
+            const response = await fetch(`${BASE_URL}/LayThongTinChuongTrinhHoc`, {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (response.ok) {
+              const result: ApiResponse<StudentInfo> = await response.json();
+              if (result.Success) {
+                studentData = result.Data?.[0] || null;
+              }
+            }
           }
+
+          // Fallback 2: profileService (chỉ có info hồ sơ, không có chuongTrinh ID)
+          if (!studentData) {
+            studentData = await this.fetchStudentInfoFromProfile();
+          }
+
+          if (studentData) {
+            this.studentInfoCache = {
+              data: studentData,
+              timestamp: Date.now(),
+            };
+            await this.saveCacheToStorage(CACHE_KEYS.STUDENT_INFO, studentData);
+          }
+
+          return studentData;
+        } finally {
+          this.studentInfoInFlight = null;
         }
-      }
+      })();
 
-      // Fallback 2: profileService (chỉ có info hồ sơ, không có chuongTrinh ID)
-      if (!studentData) {
-        studentData = await this.fetchStudentInfoFromProfile();
-      }
-
-      if (studentData) {
-        this.studentInfoCache = {
-          data: studentData,
-          timestamp: Date.now(),
-        };
-        await this.saveCacheToStorage(CACHE_KEYS.STUDENT_INFO, studentData);
-      }
-
-      return studentData;
+      return await this.studentInfoInFlight;
     } catch (error) {
       console.warn('[ScheduleService] ⚠️ Could not fetch student info:', error);
       return null;
@@ -579,7 +605,9 @@ class ScheduleService {
       
       // Xóa memory cache
       this.scheduleCache.clear();
+      this.scheduleInFlight.clear();
       this.studentInfoCache = null;
+      this.studentInfoInFlight = null;
 
       // Xóa storage cache
       const keys = await AsyncStorage.getAllKeys();

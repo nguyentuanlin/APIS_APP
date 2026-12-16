@@ -5,13 +5,16 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
+  Pressable,
   Image,
   Dimensions,
   ActivityIndicator,
   Linking,
+  Alert,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
+import { useAdaptiveStyles } from '../contexts/ThemeContext';
 
 interface FastQRModalProps {
   visible: boolean;
@@ -32,6 +35,7 @@ const FastQRModal: React.FC<FastQRModalProps> = ({
   amount,
   content,
 }) => {
+  const styles = useAdaptiveStyles(baseStyles);
   const hasRemoteQr = Boolean(qrUrl && qrUrl.trim().length > 0);
   const [showQR, setShowQR] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -95,7 +99,7 @@ const FastQRModal: React.FC<FastQRModalProps> = ({
       await Linking.openURL(fallbackUrl);
     } catch (error) {
       console.error(`[FastQRModal] Error opening ${bankName}:`, error);
-      alert(`Không thể mở app ${bankName}. Vui lòng kiểm tra app đã được cài đặt.`);
+      Alert.alert('Không thể mở ứng dụng', `Không thể mở app ${bankName}. Vui lòng kiểm tra app đã được cài đặt.`);
     }
   };
 
@@ -111,6 +115,7 @@ const FastQRModal: React.FC<FastQRModalProps> = ({
       onRequestClose={onClose}
     >
       <View style={styles.modalOverlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.modalContainer}>
           {/* Header */}
           <View style={styles.modalHeader}>
@@ -222,7 +227,7 @@ const FastQRModal: React.FC<FastQRModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',

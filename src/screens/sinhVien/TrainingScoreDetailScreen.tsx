@@ -7,26 +7,32 @@ import {
   ActivityIndicator,
   Linking,
   Alert,
-  Dimensions,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  StatusBar,
+  Text,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { Text } from 'react-native';
-import confirmationService, {
+import StudentHeader from '../../components/StudentHeader';
+import trainingScoreService, {
   KeHoachItem,
   FileItem,
   DrlForm,
+  DrlRow,
 } from '../../services/sinhVien/trainingScoreService';
+import { htAttachFiles, htDeleteFile, htPickDocuments } from '../../services/sinhVien/htUploadService';
+import { htGetUserId } from '../../services/sinhVien/htApiService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
-const { width: screenWidth } = Dimensions.get('window');
-
-const ConfirmationDetailScreen = () => {
+const TrainingScoreDetailScreen = () => {
+  useTheme();
   const navigation = useNavigation();
   const route = useRoute();
-  const { keHoach } = route.params as { keHoach: KeHoachItem };
+  const keHoach = (route.params as { keHoach?: KeHoachItem } | undefined)?.keHoach;
 
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState<DrlForm | null>(null);
@@ -34,16 +40,22 @@ const ConfirmationDetailScreen = () => {
   // Giá trị đang nhập ở ô "SV tự đánh giá" (theo THANHPHAN_ID)
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [uploadingRowId, setUploadingRowId] = useState<string | null>(null);
 
   useEffect(() => {
-    loadForm();
+    if (keHoach) loadForm();
+    else {
+      setLoading(false);
+      setLoadError('Thiếu thông tin kế hoạch đánh giá.');
+    }
   }, []);
 
   const loadForm = async () => {
+    if (!keHoach) return;
     try {
       setLoading(true);
       setLoadError('');
-      const next = await confirmationService.getDrlForm(keHoach.ID);
+      const next = await trainingScoreService.getDrlForm(keHoach.ID);
       setForm(next);
       const v: Record<string, string> = {};
       for (const r of next.rows) if (!r.isGroup) v[r.id] = r.value;
@@ -78,7 +90,7 @@ const ConfirmationDetailScreen = () => {
         text: 'Lưu',
         onPress: async () => {
           setSaving(true);
-          const r = await confirmationService.saveDrlScores(keHoach.ID, changed);
+          const r = await trainingScoreService.saveDrlScores(keHoach!.ID, changed);
           setSaving(false);
           if (!r.success) {
             Alert.alert('Lỗi', r.message);
@@ -90,6 +102,51 @@ const ConfirmationDetailScreen = () => {
             r.message ? `${summary}\n${r.message}` : summary,
           );
           loadForm();
+        },
+      },
+    ]);
+  };
+
+  /** Đính kèm file minh chứng cho 1 tiêu chí (giống CongSinhVien file-cell.tsx) */
+  const handleUploadEvidence = async (row: DrlRow) => {
+    if (uploadingRowId || saving) return;
+    try {
+      const picked = await htPickDocuments();
+      if (!picked || picked.length === 0) return;
+      setUploadingRowId(row.id);
+      const userId = await htGetUserId();
+      const duLieuId = `${userId}${row.planId}${row.id}`;
+      const res = await htAttachFiles(duLieuId, picked);
+      if (res.problems.length > 0) {
+        Alert.alert(
+          res.saved > 0 ? 'Cảnh báo' : 'Lỗi tải minh chứng',
+          `Đã lưu ${res.saved}/${res.total} tệp.\n${res.problems.join('\n')}`,
+        );
+      } else {
+        Alert.alert('Thành công', `Đã tải lên ${res.saved} file minh chứng.`);
+      }
+      await loadForm();
+    } catch (err: any) {
+      Alert.alert('Lỗi', err?.message || 'Không thể tải file minh chứng lên máy chủ.');
+    } finally {
+      setUploadingRowId(null);
+    }
+  };
+
+  /** Xóa 1 file minh chứng đã nộp */
+  const handleDeleteEvidence = (file: FileItem) => {
+    Alert.alert('Xóa file minh chứng', `Bạn có chắc muốn xóa "${file.TENFILE || 'file này'}"?`, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa',
+        style: 'destructive',
+        onPress: async () => {
+          const res = await htDeleteFile(file.ID);
+          if (res.success) {
+            await loadForm();
+          } else {
+            Alert.alert('Lỗi', res.message);
+          }
         },
       },
     ]);
@@ -173,12 +230,43 @@ const ConfirmationDetailScreen = () => {
           </View>
           <View style={[styles.tableCell, { width: 80 }]} />
           <View style={[styles.tableCell, { width: 80 }]} />
-          <View style={[styles.tableCell, { width: 80 }]}>
+          <View style={[styles.tableCell, { width: 110, flexDirection: 'column', gap: 6 }]}>
             {(form.files[row.id] ?? []).map((file) => (
-              <TouchableOpacity key={file.ID} onPress={() => handleFilePress(file)}>
-                <MaterialIcons name="cloud-download" size={22} color="#3B82F6" />
-              </TouchableOpacity>
+              <View key={file.ID} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <TouchableOpacity onPress={() => handleFilePress(file)}>
+                  <MaterialIcons name="cloud-download" size={20} color="#3B82F6" />
+                </TouchableOpacity>
+                {row.editable && (
+                  <TouchableOpacity onPress={() => handleDeleteEvidence(file)}>
+                    <MaterialIcons name="delete-outline" size={18} color="#EF4444" />
+                  </TouchableOpacity>
+                )}
+              </View>
             ))}
+            {row.editable && (
+              <TouchableOpacity
+                onPress={() => handleUploadEvidence(row)}
+                disabled={uploadingRowId === row.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 3,
+                  backgroundColor: '#EFF6FF',
+                  paddingHorizontal: 6,
+                  paddingVertical: 3,
+                  borderRadius: 6,
+                }}
+              >
+                {uploadingRowId === row.id ? (
+                  <ActivityIndicator size="small" color="#1E40AF" />
+                ) : (
+                  <>
+                    <MaterialIcons name="upload-file" size={14} color="#1E40AF" />
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: '#1E40AF' }}>Nộp file</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       ),
@@ -186,19 +274,22 @@ const ConfirmationDetailScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Chi tiết kế hoạch</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Chi tiết điểm rèn luyện"
+        subtitle={keHoach?.TEN}
+        rightIcon="refresh"
+        onRightPress={loadForm}
+        rightDisabled={loading}
+      />
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 32 }} showsVerticalScrollIndicator={false}>
         {/* Ke Hoach Info Card */}
+        {keHoach && (
         <View style={styles.infoCard}>
           <View style={styles.infoHeader}>
             <MaterialIcons name="description" size={32} color="#3B82F6" />
@@ -224,6 +315,7 @@ const ConfirmationDetailScreen = () => {
             </Text>
           </View>
         </View>
+        )}
 
         {/* Tài liệu đính kèm Section */}
         <View style={styles.section}>
@@ -308,7 +400,7 @@ const ConfirmationDetailScreen = () => {
                         <View style={[styles.tableCell, styles.headerCell, { width: 80 }]}>
                           <Text style={styles.headerText}>HD cấp{'\n'}trường{'\n'}đánh giá</Text>
                         </View>
-                        <View style={[styles.tableCell, styles.headerCell, { width: 80 }]}>
+                        <View style={[styles.tableCell, styles.headerCell, { width: 110 }]}>
                           <Text style={styles.headerText}>Files{'\n'}minh{'\n'}chứng</Text>
                         </View>
                       </View>
@@ -354,16 +446,17 @@ const ConfirmationDetailScreen = () => {
           <View style={styles.instructionItem}>
             <MaterialIcons name="info" size={20} color="#3B82F6" />
             <Text style={styles.instructionText}>
-              Nộp file minh chứng hiện làm trên cổng sinh viên web
+              Bấm nút "Nộp file" ở cột minh chứng để đính kèm tài liệu (PDF/Ảnh/Office ≤ 5MB) hoặc bấm biểu tượng thùng rác để xóa
             </Text>
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+      </KeyboardAvoidingView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
   scoreInput: {
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -385,15 +478,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F4F6',
   },
   gradient: {
-    paddingBottom: 20,
+    paddingBottom: 6,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 16,
+    paddingVertical: 12,
   },
   backButton: {
     padding: 8,
@@ -629,6 +721,6 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     flex: 1,
   },
-});
+}));
 
-export default ConfirmationDetailScreen;
+export default TrainingScoreDetailScreen;

@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { fcmService, FcmNotiItem } from '../services/chung/fcmService';
+import { useTheme } from '../contexts/ThemeContext';
 
 interface Props {
   visible: boolean;
@@ -40,6 +41,7 @@ function formatRelative(ts: number): string {
 const TOP_OFFSET = Platform.OS === 'ios' ? 100 : (StatusBar.currentHeight || 24) + 56;
 
 const NotificationModal: React.FC<Props> = ({ visible, onClose, onItemPress }) => {
+  const { isDark, colors } = useTheme();
   const [items, setItems] = useState<FcmNotiItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -103,28 +105,44 @@ const NotificationModal: React.FC<Props> = ({ visible, onClose, onItemPress }) =
 
   const renderItem = ({ item }: { item: FcmNotiItem }) => (
     <TouchableOpacity
-      style={[styles.item, !item.read && styles.itemUnread]}
+      style={[
+        styles.item,
+        !item.read && [styles.itemUnread, isDark && { backgroundColor: colors.accentSoft }],
+      ]}
       onPress={() => handleItemPress(item)}
       onLongPress={() => handleItemLongPress(item)}
       delayLongPress={400}
       activeOpacity={0.6}
     >
-      <View style={[styles.iconBox, !item.read && styles.iconBoxUnread]}>
-        <MaterialIcons name="notifications" size={18} color={item.read ? '#9CA3AF' : '#3B82F6'} />
-        {!item.read && <View style={styles.dot} />}
+      <View
+        style={[
+          styles.iconBox,
+          isDark && { backgroundColor: colors.cardSoft },
+          !item.read && [styles.iconBoxUnread, isDark && { backgroundColor: 'rgba(59,130,246,0.22)' }],
+        ]}
+      >
+        <MaterialIcons name="notifications" size={18} color={item.read ? colors.textMuted : colors.accent} />
+        {!item.read && <View style={[styles.dot, { borderColor: colors.card }]} />}
       </View>
       <View style={styles.content}>
-        <Text style={[styles.title, !item.read && styles.titleUnread]} numberOfLines={2}>
+        <Text
+          style={[
+            styles.title,
+            { color: colors.textSecondary },
+            !item.read && [styles.titleUnread, { color: colors.text }],
+          ]}
+          numberOfLines={2}
+        >
           {item.title}
         </Text>
         {!!item.body && (
-          <Text style={styles.body} numberOfLines={3}>
+          <Text style={[styles.body, { color: colors.textMuted }]} numberOfLines={3}>
             {item.body}
           </Text>
         )}
         <View style={styles.timeRow}>
-          <MaterialIcons name="schedule" size={11} color="#9CA3AF" />
-          <Text style={styles.time}>{formatRelative(item.receivedAt)}</Text>
+          <MaterialIcons name="schedule" size={11} color={colors.textMuted} />
+          <Text style={[styles.time, { color: colors.textMuted }]}>{formatRelative(item.receivedAt)}</Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -138,14 +156,20 @@ const NotificationModal: React.FC<Props> = ({ visible, onClose, onItemPress }) =
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable style={[styles.backdrop, isDark && { backgroundColor: colors.overlay }]} onPress={onClose}>
         <View style={[styles.dropdownWrap, { top: TOP_OFFSET }]} pointerEvents="box-none">
-          <View style={styles.arrow} />
-          <Pressable style={styles.card} onPress={() => {}}>
-            <View style={styles.header}>
+          <View style={[styles.arrow, { borderBottomColor: colors.card }]} />
+          <Pressable
+            style={[
+              styles.card,
+              { backgroundColor: colors.card, borderWidth: isDark ? 1 : 0, borderColor: colors.border },
+            ]}
+            onPress={() => {}}
+          >
+            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
               <View style={styles.headerLeft}>
-                <MaterialIcons name="notifications" size={18} color="#3B82F6" />
-                <Text style={styles.headerTitle}>Thông báo</Text>
+                <MaterialIcons name="notifications" size={18} color={colors.accent} />
+                <Text style={[styles.headerTitle, { color: colors.text }]}>Thông báo</Text>
                 {items.length > 0 && (
                   <View style={styles.headerCount}>
                     <Text style={styles.headerCountText}>
@@ -158,17 +182,17 @@ const NotificationModal: React.FC<Props> = ({ visible, onClose, onItemPress }) =
                 onPress={onClose}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <MaterialIcons name="close" size={20} color="#6B7280" />
+                <MaterialIcons name="close" size={20} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
 
             {items.length === 0 ? (
               <View style={styles.empty}>
-                <View style={styles.emptyIconWrap}>
-                  <MaterialIcons name="notifications-off" size={36} color="#D1D5DB" />
+                <View style={[styles.emptyIconWrap, { backgroundColor: colors.cardSoft }]}>
+                  <MaterialIcons name="notifications-off" size={36} color={colors.textMuted} />
                 </View>
-                <Text style={styles.emptyTitle}>Chưa có thông báo nào</Text>
-                <Text style={styles.emptySub}>Các thông báo mới sẽ hiển thị ở đây</Text>
+                <Text style={[styles.emptyTitle, { color: colors.textSecondary }]}>Chưa có thông báo nào</Text>
+                <Text style={[styles.emptySub, { color: colors.textMuted }]}>Các thông báo mới sẽ hiển thị ở đây</Text>
               </View>
             ) : (
               <FlatList
@@ -178,32 +202,39 @@ const NotificationModal: React.FC<Props> = ({ visible, onClose, onItemPress }) =
                 showsVerticalScrollIndicator={false}
                 style={styles.list}
                 contentContainerStyle={styles.listContent}
-                ItemSeparatorComponent={() => <View style={styles.separator} />}
+                ItemSeparatorComponent={() => (
+                  <View style={[styles.separator, { backgroundColor: colors.borderSubtle }]} />
+                )}
                 refreshControl={
                   <RefreshControl
                     refreshing={refreshing}
                     onRefresh={onRefresh}
-                    tintColor="#3B82F6"
-                    colors={['#3B82F6']}
+                    tintColor={colors.accent}
+                    colors={[colors.accent]}
                   />
                 }
               />
             )}
 
             {items.length > 0 && (
-              <View style={styles.footerRow}>
+              <View
+                style={[
+                  styles.footerRow,
+                  { backgroundColor: colors.cardSoft, borderTopColor: colors.border },
+                ]}
+              >
                 <TouchableOpacity
                   style={styles.footerBtn}
                   onPress={() => fcmService.markAllRead()}
                   activeOpacity={0.7}
                 >
-                  <MaterialIcons name="done-all" size={16} color="#3B82F6" />
-                  <Text style={[styles.footerText, { color: '#3B82F6' }]}>Đánh dấu đã đọc</Text>
+                  <MaterialIcons name="done-all" size={16} color={colors.primary} />
+                  <Text style={[styles.footerText, { color: colors.primary }]}>Đánh dấu đã đọc</Text>
                 </TouchableOpacity>
-                <View style={styles.footerDivider} />
+                <View style={[styles.footerDivider, { backgroundColor: colors.border }]} />
                 <TouchableOpacity style={styles.footerBtn} onPress={handleClearAll} activeOpacity={0.7}>
-                  <MaterialIcons name="delete-outline" size={16} color="#EF4444" />
-                  <Text style={[styles.footerText, { color: '#EF4444' }]}>Xóa tất cả</Text>
+                  <MaterialIcons name="delete-outline" size={16} color={colors.dangerText} />
+                  <Text style={[styles.footerText, { color: colors.dangerText }]}>Xóa tất cả</Text>
                 </TouchableOpacity>
               </View>
             )}

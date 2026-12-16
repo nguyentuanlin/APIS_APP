@@ -20,16 +20,15 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
 import {
   getPendingSurveys,
   submitSurvey,
   type SurveyForm,
   type SurveyQuestion,
 } from '../../services/sinhVien/examSurveyService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 const BLUE = '#1E40AF';
 type Answer = { value: number | null; text: string };
@@ -123,7 +122,7 @@ function QuestionCard({
 }
 
 const ExamSurveyScreen = () => {
-  const navigation = useNavigation();
+  useTheme();
   const [forms, setForms] = useState<SurveyForm[]>([]);
   const [activeId, setActiveId] = useState('');
   const [answers, setAnswers] = useState<Record<string, Record<string, Answer>>>({});
@@ -226,16 +225,12 @@ const ExamSurveyScreen = () => {
     [f.examDate, f.shift, f.time, f.room ? `Phòng ${f.room}` : ''].filter(Boolean).join(' · ');
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <LinearGradient colors={['#3B82F6', BLUE]}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Khảo sát sau ca thi</Text>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Khảo sát sau ca thi"
+        rightIcon="refresh"
+        onRightPress={() => void onRefresh()}
+      />
 
       {loading ? (
         <View style={styles.loadingBox}>
@@ -243,7 +238,7 @@ const ExamSurveyScreen = () => {
           <Text style={styles.loadingText}>Đang tải phiếu khảo sát…</Text>
         </View>
       ) : (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
@@ -355,12 +350,12 @@ const ExamSurveyScreen = () => {
           ) : null}
         </KeyboardAvoidingView>
       )}
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -448,6 +443,6 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   errorText: { color: '#991B1B', marginLeft: 8, flex: 1, fontSize: 13 },
-});
+}));
 
 export default ExamSurveyScreen;

@@ -5,19 +5,20 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Alert,
   RefreshControl,
   Modal,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import StudentHeader from '../../components/StudentHeader';
+import { useRoute, RouteProp } from '@react-navigation/native';
 import courseRegistrationService, {
   CourseClass,
   RegisteredClass,
 } from '../../services/sinhVien/courseRegistrationService';
+import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 
 /**
  * Kết quả đăng ký lớp học phần của 1 kế hoạch + Hủy / Đổi lịch
@@ -51,7 +52,7 @@ function stripHtml(v: unknown): string {
 }
 
 const RegisteredClassesScreen = () => {
-  const navigation = useNavigation();
+  useTheme();
   const route = useRoute<RouteProp<{ RegisteredClasses: RegisteredClassesParams }, 'RegisteredClasses'>>();
   const { planId, programId, planName } = route.params;
 
@@ -219,23 +220,13 @@ const RegisteredClassesScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#3B82F6', '#1E40AF']} style={styles.gradient}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.headerTitle}>Kết quả đăng ký</Text>
-            {planName ? (
-              <Text style={styles.headerSub} numberOfLines={1}>
-                {planName}
-              </Text>
-            ) : null}
-          </View>
-          <View style={styles.backButton} />
-        </View>
-      </LinearGradient>
+    <View style={styles.container}>
+      <StudentHeader
+        title="Kết quả đăng ký"
+        subtitle={planName || undefined}
+        rightIcon="refresh"
+        onRightPress={onRefresh}
+      />
 
       {loading ? (
         <View style={styles.center}>
@@ -300,9 +291,11 @@ const RegisteredClassesScreen = () => {
         </ScrollView>
       )}
 
-      <Modal visible={!!changeRow} transparent animationType="slide" onRequestClose={() => setChangeRow(null)}>
+      <Modal visible={!!changeRow} transparent animationType="slide" onRequestClose={() => !busyId && setChangeRow(null)}>
         <View style={styles.modalBackdrop}>
+          <Pressable style={{ flex: 1, width: '100%' }} onPress={() => !busyId && setChangeRow(null)} />
           <View style={styles.modalSheet}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', alignSelf: 'center', marginBottom: 10 }} />
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.modalTitle}>Đổi lịch</Text>
@@ -362,12 +355,12 @@ const RegisteredClassesScreen = () => {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F3F4F6' },
+const styles = createAdaptiveStyleSheet(StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F1F5F9' },
   gradient: { paddingTop: 50, paddingBottom: 20, paddingHorizontal: 16 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   backButton: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
@@ -442,6 +435,6 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
     marginBottom: 8,
   },
-});
+}));
 
 export default RegisteredClassesScreen;
