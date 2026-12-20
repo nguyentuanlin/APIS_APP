@@ -18,7 +18,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { lecturerService, LecturerMenuItem } from '../../services/giangVien/lecturerService';
 import { lecturerScheduleService, LichGiangItem } from '../../services/giangVien/lecturerScheduleService';
 import CustomDrawer from '../../components/CustomDrawer';
-import { processGroupForMenuPath } from '../../config/lecturerProfileConfig';
+import { resolveLecturerItem } from '../../config/lecturerRoutes';
 import NotificationModal from '../../components/NotificationModal';
 import { fcmService } from '../../services/chung/fcmService';
 
@@ -150,24 +150,19 @@ const LecturerHomeScreen = () => {
     loadTodayLich();
   };
 
-  const SCREEN_BY_CODE: Record<string, string> = {
-    'CCB.TTUC': 'News',
-    'CCB.QLD': 'LecturerGradeEntry',
-    'CCB.LICHGIANG': 'LecturerSchedule',
-  };
-
   const handleItemPress = (item: LecturerMenuItem) => {
-    const screenName = SCREEN_BY_CODE[item.MACHUCNANG];
-    if (screenName) {
-      navigation.navigate(screenName as never);
+    const target = resolveLecturerItem(item);
+    if (target) {
+      (navigation as any).navigate(target.screen, target.params);
       return;
     }
-    const group = processGroupForMenuPath(item.DUONGDANFILE);
-    if (group) {
-      (navigation as any).navigate('LecturerProcess', { group: group.key, chucNangId: item.ID });
+    // Mục cha (nhóm) → mở danh sách chức năng con
+    const children = lecturerService.getChildMenus(items, item.ID);
+    if (children.length) {
+      (navigation as any).navigate('LecturerMenuSection', { title: item.TENCHUCNANG, items: children });
       return;
     }
-    Alert.alert(item.TENCHUCNANG, `Mã: ${item.MACHUCNANG}\n\nChức năng đang được phát triển.`);
+    Alert.alert(item.TENCHUCNANG, 'Chức năng này hiện dùng trên cổng cán bộ web, chưa có trên ứng dụng.');
   };
 
   const parentMenus = lecturerService.getParentMenus(items);
@@ -445,7 +440,14 @@ const LecturerHomeScreen = () => {
                       {item.TENCHUCNANG}
                     </Text>
                     <View style={styles.featureFooter}>
-                      <View style={{ flex: 1 }} />
+                      {(() => {
+                        const n = lecturerService.getChildMenus(items, item.ID).length;
+                        return n ? (
+                          <Text style={{ flex: 1, fontSize: 11, color: '#64748B', fontWeight: '600' }}>{n} chức năng</Text>
+                        ) : (
+                          <View style={{ flex: 1 }} />
+                        );
+                      })()}
                       <MaterialIcons name="arrow-forward" size={14} color={color} />
                     </View>
                   </View>
