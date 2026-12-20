@@ -34,6 +34,8 @@
   import LecturerSurveyResultScreen from './src/screens/giangVien/LecturerSurveyResultScreen';
   import LecturerScoreDistributionScreen from './src/screens/giangVien/LecturerScoreDistributionScreen';
   import LecturerClassListScreen from './src/screens/giangVien/LecturerClassListScreen';
+  import LecturerProfileHubScreen from './src/screens/giangVien/LecturerProfileHubScreen';
+  import LecturerProcessScreen from './src/screens/giangVien/LecturerProcessScreen';
   import NewsScreen from './src/screens/chung/NewsScreen';
   import ProfileScreen from './src/screens/sinhVien/ProfileScreen';
   import RecruitmentScreen from './src/screens/sinhVien/RecruitmentScreen';
@@ -131,6 +133,8 @@
                 <Stack.Screen name="LecturerSurveyResult" component={LecturerSurveyResultScreen} />
                 <Stack.Screen name="LecturerScoreDistribution" component={LecturerScoreDistributionScreen} />
                 <Stack.Screen name="LecturerClassList" component={LecturerClassListScreen} />
+                <Stack.Screen name="LecturerProfileHub" component={LecturerProfileHubScreen} />
+                <Stack.Screen name="LecturerProcess" component={LecturerProcessScreen} />
                 <Stack.Screen name="Document" component={DocumentScreen} />
               </>
             ) : (

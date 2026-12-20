@@ -30,6 +30,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme, ThemeMode } from '../contexts/ThemeContext';
 import { screenForStudentMenu, targetForStudentMenu } from '../config/studentRoutes';
+import { processGroupForMenuPath } from '../config/lecturerProfileConfig';
 import { scheduleService, StudentInfo } from '../services/sinhVien/scheduleService';
 
 export interface CustomDrawerHandle {
@@ -170,6 +171,7 @@ const CustomDrawer = forwardRef<CustomDrawerHandle, CustomDrawerProps>(
 
       return (
         screenMap[machucnang] ||
+        (isLecturer && processGroupForMenuPath(duongdanfile) ? 'LecturerProcess' : null) ||
         (!isLecturer ? screenForStudentMenu(duongdanfile, duongdanhienthi) : null) ||
         null
       );
@@ -185,8 +187,12 @@ const CustomDrawer = forwardRef<CustomDrawerHandle, CustomDrawerProps>(
       const screen = special?.params
         ? special.screen
         : getScreenName(item.MACHUCNANG, item.DUONGDANHIENTHI, item.DUONGDANFILE);
-      const params =
-        special?.params && special.screen === screen ? special.params : undefined;
+      const group = isLecturer && screen === 'LecturerProcess' ? processGroupForMenuPath(item.DUONGDANFILE) : undefined;
+      const params = group
+        ? { group: group.key, chucNangId: item.ID }
+        : special?.params && special.screen === screen
+          ? special.params
+          : undefined;
       return { screen, params };
     },
     [isLecturer, getScreenName],

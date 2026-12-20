@@ -18,6 +18,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { lecturerService, LecturerMenuItem } from '../../services/giangVien/lecturerService';
 import { lecturerScheduleService, LichGiangItem } from '../../services/giangVien/lecturerScheduleService';
 import CustomDrawer from '../../components/CustomDrawer';
+import { processGroupForMenuPath } from '../../config/lecturerProfileConfig';
 import NotificationModal from '../../components/NotificationModal';
 import { fcmService } from '../../services/chung/fcmService';
 
@@ -65,12 +66,13 @@ const getDisplayName = (user: { fullname?: string; username?: string; email?: st
   return 'Giảng viên';
 };
 
-// Shortcut nhanh — 4 chức năng dùng thường xuyên
+// Shortcut nhanh — 5 chức năng dùng thường xuyên
 const QUICK_ACTIONS = [
   { code: 'CCB.LICHGIANG', label: 'Lịch giảng', icon: 'event-note', color: '#3B82F6', screen: 'LecturerSchedule' },
   { code: 'CCB.NHTL', label: 'DS lớp', icon: 'people', color: '#10B981', screen: 'LecturerClassList' },
   { code: 'CCB.NhapDiem', label: 'Nhập điểm', icon: 'edit-note', color: '#F59E0B', screen: 'LecturerGradeSubmission' },
   { code: 'CCB.VB', label: 'Văn bản', icon: 'folder', color: '#0EA5E9', screen: 'Document' },
+  { code: 'CCB.HOSO', label: 'Hồ sơ', icon: 'badge', color: '#7C3AED', screen: 'LecturerProfileHub' },
 ];
 
 const LecturerHomeScreen = () => {
@@ -158,6 +160,11 @@ const LecturerHomeScreen = () => {
     const screenName = SCREEN_BY_CODE[item.MACHUCNANG];
     if (screenName) {
       navigation.navigate(screenName as never);
+      return;
+    }
+    const group = processGroupForMenuPath(item.DUONGDANFILE);
+    if (group) {
+      (navigation as any).navigate('LecturerProcess', { group: group.key, chucNangId: item.ID });
       return;
     }
     Alert.alert(item.TENCHUCNANG, `Mã: ${item.MACHUCNANG}\n\nChức năng đang được phát triển.`);
