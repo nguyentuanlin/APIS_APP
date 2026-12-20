@@ -7,78 +7,13 @@
  *
  * Tham số gửi lên giữ ĐÚNG như web (kể cả các tham số rỗng), để procedure Oracle không đổi.
  */
-import type { ComponentProps } from 'react';
-import type { MaterialIcons } from '@expo/vector-icons';
+import type { DisplayLine, ProcessEntity, ProcessField, ProcessGroup } from './lecturerProfile/types';
+import { f } from './lecturerProfile/types';
+import { EXTRA_GROUPS } from './lecturerProfile';
 
-type IconName = ComponentProps<typeof MaterialIcons>['name'];
-
-export type FieldType = 'text' | 'multiline' | 'date' | 'year' | 'number' | 'select';
-
-export interface ProcessField {
-  key: string;
-  label: string;
-  type: FieldType;
-  /** Tham số API nhận giá trị của ô (một ô có thể đổ vào nhiều tham số như web). */
-  params: string[];
-  /** Cột của dòng danh sách dùng để điền sẵn khi sửa (lấy cột đầu tiên có giá trị). */
-  rowKeys: string[];
-  required?: boolean;
-  /** Mã bảng danh mục (CMS_DanhMucThuocTinh) hoặc 'COCAU' = cơ cấu tổ chức. */
-  danhMuc?: string;
-  placeholder?: string;
-  /** Ô chiếm nửa hàng (đặt 2 ô cạnh nhau). */
-  half?: boolean;
-}
-
-export interface DisplayLine {
-  label: string;
-  keys: string[];
-  icon?: IconName;
-}
-
-export interface ProcessEntity {
-  key: string;
-  title: string;
-  /** Tên controller NS_QT_* — action = `${controller}/LayDanhSach` … */
-  controller: string;
-  /** Mã bảng cho pkg_nhansu_quatrinh.ThietLapQuaTrinhCuoiCung sau khi thêm mới (nếu web có gọi). */
-  maBangCuoiCung?: string;
-  /** Tham số cố định gửi kèm khi lưu. */
-  base: Record<string, string | number>;
-  fields: ProcessField[];
-  /** Cột làm tiêu đề thẻ (cột đầu có giá trị). */
-  titleKeys: string[];
-  /** Khoảng thời gian hiển thị ở góc thẻ: [từ, đến]. */
-  periodKeys?: [string[], string[]];
-  lines: DisplayLine[];
-}
-
-export interface ProcessGroup {
-  key: string;
-  title: string;
-  subtitle: string;
-  icon: IconName;
-  color: string;
-  entities: ProcessEntity[];
-}
+export * from './lecturerProfile/types';
 
 const QD_EMPTY = { strThongTinDinhKem: '' };
-
-const f = (
-  key: string,
-  label: string,
-  type: FieldType,
-  params: string | string[],
-  rowKeys: string | string[],
-  extra: Partial<ProcessField> = {},
-): ProcessField => ({
-  key,
-  label,
-  type,
-  params: Array.isArray(params) ? params : [params],
-  rowKeys: Array.isArray(rowKeys) ? rowKeys : [rowKeys],
-  ...extra,
-});
 
 const SOQD = ['SOQUYETDINH', 'NHANSU_TTQUYETDINH_SOQD'];
 const NGAYQD = ['NGAYQUYETDINH', 'NGAYKYQUYETDINH', 'NHANSU_TTQUYETDINH_NGAYQD'];
@@ -542,7 +477,7 @@ const LUONG: ProcessEntity = {
   ],
 };
 
-export const PROCESS_GROUPS: ProcessGroup[] = [
+const PERSONAL_GROUPS: ProcessGroup[] = [
   { key: 'quatrinhcongtac', title: 'Quá trình công tác', subtitle: 'Các nơi, vị trí đã công tác', icon: 'work-history', color: '#2563EB', entities: [CONG_TAC] },
   { key: 'quatrinhdaotao', title: 'Đào tạo – Bồi dưỡng', subtitle: 'Văn bằng, học vị, ngoại ngữ, tin học', icon: 'school', color: '#7C3AED', entities: [DAO_TAO, BOI_DUONG, HOC_VI, LY_LUAN, TIN_HOC, NGOAI_NGU] },
   { key: 'quatrinhchucvu', title: 'Quá trình chức vụ', subtitle: 'Bổ nhiệm, nhiệm kỳ', icon: 'badge', color: '#0EA5E9', entities: [CHUC_VU] },
@@ -553,6 +488,11 @@ export const PROCESS_GROUPS: ProcessGroup[] = [
   { key: 'quatrinhsuckhoe', title: 'Sức khỏe', subtitle: 'Các lần khám sức khỏe', icon: 'favorite', color: '#E11D48', entities: [SUC_KHOE] },
   { key: 'nghithaisan', title: 'Nghỉ thai sản', subtitle: 'Quyết định nghỉ thai sản', icon: 'child-friendly', color: '#9333EA', entities: [THAI_SAN] },
 ];
+
+export const PROCESS_GROUPS: ProcessGroup[] = [...PERSONAL_GROUPS, ...EXTRA_GROUPS];
+
+/** Các nhóm hiện ở màn Hồ sơ cá nhân (không gồm nhóm mở rộng — chúng có lối vào riêng). */
+export const PROFILE_HUB_GROUPS: ProcessGroup[] = PERSONAL_GROUPS;
 
 export const findProcessGroup = (key?: string | null): ProcessGroup | undefined =>
   PROCESS_GROUPS.find((g) => g.key === key);
@@ -566,5 +506,7 @@ export function processGroupForMenuPath(duongDanFile?: string | null): ProcessGr
   const m = /\/([a-z0-9_]+)\.html?(\?|#|$)/.exec(p);
   const page = m?.[1];
   if (!page) return undefined;
-  return findProcessGroup(page);
+  // Khớp cả "<module>/<trang>" (vd sanphamkhoahoc/detai) lẫn tên trang đơn (quatrinhcongtac)
+  const mod = /\/modules\/([a-z0-9_]+)\/html\//.exec(p)?.[1];
+  return (mod && findProcessGroup(`${mod}/${page}`)) || findProcessGroup(page);
 }

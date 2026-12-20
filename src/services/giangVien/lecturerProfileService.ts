@@ -7,17 +7,9 @@
  *   - Cơ cấu tổ chức + ThietLapQuaTrinhCuoiCung: _MH mã hoá (callMh)
  */
 import { API_HOSTS } from '../../config/apiHosts';
-import type { ProcessEntity, ProcessField } from '../../config/lecturerProfileConfig';
-import {
-  callMh,
-  getAccessToken,
-  getQuery,
-  getUserId,
-  UtilityApiError,
-  MSG_LOAD_FAIL,
-  MSG_NETWORK,
-  MSG_SESSION,
-} from '../sinhVien/utilityMhClient';
+import type { ListFilter, ProcessEntity, ProcessField } from '../../config/lecturerProfileConfig';
+import { callMh, getQuery, getUserId, UtilityApiError, MSG_LOAD_FAIL } from '../sinhVien/utilityMhClient';
+import { apiGet, apiMh, apiPost } from './lecturerApi';
 
 export type ProcessRow = Record<string, unknown> & { ID?: string };
 export type DanhMucOption = { id: string; ten: string };
@@ -41,59 +33,29 @@ export function pick(row: Record<string, unknown> | null | undefined, keys: stri
   return '';
 }
 
-async function postForm<T = unknown>(
-  host: string,
-  action: string,
-  payload: Record<string, string | number>,
-  chucNangId: string,
-): Promise<{ Success: boolean; Message?: string; Data?: T; Id?: string }> {
-  const token = await getAccessToken();
-  const userId = await getUserId();
-  const full: Record<string, string | number> = {
-    strNguoiThucHien_Id: userId,
-    strChucNang_Id: chucNangId,
-    strChucNangHeThong_Id: chucNangId,
-    ...payload,
-  };
-  const body = Object.entries(full)
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v ?? ''))}`)
-    .join('&');
-  let res: Response;
-  try {
-    res = await fetch(`${host}/${action}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        Accept: 'application/json, text/javascript, */*; q=0.01',
-        Authorization: `Bearer ${token}`,
-      },
-      body,
-    });
-  } catch {
-    throw new UtilityApiError(MSG_NETWORK);
-  }
-  if (res.status === 401 || res.status === 403) throw new UtilityApiError(MSG_SESSION, res.status);
-  if (!res.ok) throw new UtilityApiError(`Máy chủ trường trả lỗi (HTTP ${res.status}).`, res.status);
-  try {
-    return await res.json();
-  } catch {
-    throw new UtilityApiError('Phản hồi của máy chủ trường không hợp lệ.');
-  }
-}
-
 function msgOf(j: { Message?: unknown } | null | undefined): string {
   return s(j?.Message).trim();
 }
 
-export async function fetchProcessList(entity: ProcessEntity, chucNangId = ''): Promise<ProcessRow[]> {
+export async function fetchProcessList(
+  entity: ProcessEntity,
+  chucNangId = '',
+  filters: Record<string, string> = {},
+): Promise<ProcessRow[]> {
   const userId = await getUserId();
-  const j = await getQuery<ProcessRow[]>(API_HOSTS.nhanSu, `${entity.controller}/LayDanhSach`, {
-    strNhanSu_HoSoCanBo_Id: userId,
-    strNguoiThucHien_Id: userId,
-    strChucNang_Id: chucNangId,
-  });
+  const query = entity.listQuery ? entity.listQuery(userId, filters) : { strNhanSu_HoSoCanBo_Id: userId, ...filters };
+  const j = entity.listMh
+    ? await apiMh<ProcessRow[]>(entity.listMh.action, { func: entity.listMh.func, ...query }, chucNangId)
+    : await apiGet<ProcessRow[]>(`${entity.controller}/${entity.listAction || 'LayDanhSach'}`, query, chucNangId);
   if (!j.Success) throw new UtilityApiError(msgOf(j) || MSG_LOAD_FAIL);
-  return Array.isArray(j.Data) ? j.Data : [];
+  const d: unknown = j.Data;
+  // Một số API trả { rs: [...] } hoặc object đơn
+  if (Array.isArray(d)) return d as ProcessRow[];
+  if (d && typeof d === 'object') {
+    const inner = Object.values(d as Record<string, unknown>).find(Array.isArray);
+    return (inner as ProcessRow[]) || [d as ProcessRow];
+  }
+  return [];
 }
 
 const danhMucCache = new Map<string, Promise<DanhMucOption[]>>();
@@ -199,11 +161,12 @@ export async function saveProcess(
 ): Promise<SaveResult> {
   const userId = await getUserId();
   const action = `${entity.controller}/${id ? 'CapNhat' : 'ThemMoi'}`;
-  const j = await postForm(API_HOSTS.nhanSu, action, {
+  const owner = entity.ownerParam === undefined ? 'strNhanSu_HoSoCanBo_Id' : entity.ownerParam;
+  const j = await apiPost(action, {
     ...entity.base,
     ...payloadOf(entity.fields, values),
-    strId: id || '',
-    strNhanSu_HoSoCanBo_Id: userId,
+    [entity.idParam || 'strId']: id || '',
+    ...(owner ? { [owner]: userId } : {}),
     strNguoiThucHien_Id: userId,
   }, chucNangId);
   if (j.Success && !id && entity.maBangCuoiCung) {
@@ -222,9 +185,28 @@ export async function saveProcess(
 
 export async function deleteProcess(entity: ProcessEntity, id: string, chucNangId = ''): Promise<SaveResult> {
   const userId = await getUserId();
-  const j = await postForm(API_HOSTS.nhanSu, `${entity.controller}/Xoa`, {
-    strIds: id,
+  const j = await apiPost(`${entity.controller}/Xoa`, {
+    [entity.deleteParam || 'strIds']: id,
     strNguoiThucHien_Id: userId,
   }, chucNangId);
   return { success: !!j.Success, message: msgOf(j) || (j.Success ? 'Đã xoá.' : 'Xoá không thành công.') };
+}
+
+/** Lựa chọn cho một bộ lọc đầu danh sách. */
+export async function fetchFilterOptions(filter: ListFilter, chucNangId = ''): Promise<DanhMucOption[]> {
+  const src = filter.source;
+  if ('options' in src) return src.options;
+  if ('danhMuc' in src) return fetchDanhMuc(src.danhMuc);
+  const j = src.func
+    ? await apiMh<Record<string, unknown>[]>(src.action, { func: src.func, ...(src.query || {}) }, chucNangId)
+    : await apiGet<Record<string, unknown>[]>(src.action, src.query || {}, chucNangId);
+  if (!j.Success) throw new UtilityApiError(msgOf(j) || MSG_LOAD_FAIL);
+  const rows = Array.isArray(j.Data) ? j.Data : [];
+  const keys = Array.isArray(src.labelKey) ? src.labelKey : [src.labelKey];
+  return rows
+    .map((r) => ({
+      id: s(r[src.idKey]),
+      ten: src.joinLabel ? keys.map((k) => s(r[k]).trim()).filter(Boolean).join(' - ') : pick(r, keys),
+    }))
+    .filter((x) => x.id);
 }

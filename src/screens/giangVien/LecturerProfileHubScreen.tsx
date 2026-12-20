@@ -7,7 +7,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, createAdaptiveStyleSheet } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { PROCESS_GROUPS } from '../../config/lecturerProfileConfig';
+import { PROFILE_HUB_GROUPS } from '../../config/lecturerProfileConfig';
 
 const LecturerProfileHubScreen = () => {
   useTheme();
@@ -41,7 +41,7 @@ const LecturerProfileHubScreen = () => {
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24 }}>
         <View style={styles.grid}>
-          {PROCESS_GROUPS.map((g) => (
+          {PROFILE_HUB_GROUPS.map((g) => (
             <TouchableOpacity
               key={g.key}
               activeOpacity={0.85}

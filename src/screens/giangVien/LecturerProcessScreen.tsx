@@ -27,11 +27,13 @@ import {
   PROCESS_GROUPS,
   type ProcessEntity,
   type ProcessField,
+  type ListFilter,
 } from '../../config/lecturerProfileConfig';
 import {
   deleteProcess,
   fetchDanhMucForEntity,
   fetchProcessList,
+  fetchFilterOptions,
   formValuesFromRow,
   pick,
   saveProcess,
@@ -294,6 +296,46 @@ function ProcessForm(props: {
   );
 }
 
+// ───────────────────────── Chi tiết (chế độ chỉ xem) ─────────────────────────
+function DetailSheet({ row, entity, accent, onClose }: { row: ProcessRow | null; entity: ProcessEntity; accent: string; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  if (!row) return null;
+  const title = pick(row, entity.titleKeys) || 'Chi tiết';
+  const items = [
+    ...entity.lines.map((l) => ({ label: l.label, value: pick(row, l.keys) })),
+    ...entity.fields.map((fld) => ({ label: fld.label, value: pick(row, fld.rowKeys) })),
+  ].filter((x, i, arr) => x.value && x.value !== title && arr.findIndex((y) => y.label === x.label) === i);
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.sheetBackdrop}>
+        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 12, maxHeight: '85%' }]}>
+          <View style={styles.sheetHandle} />
+          <View style={[styles.sheetHeader, { paddingHorizontal: 2 }]}>
+            <Text style={[styles.sheetTitle, { flex: 1 }]} numberOfLines={3}>{title}</Text>
+            <TouchableOpacity onPress={onClose} hitSlop={10}>
+              <MaterialIcons name="close" size={22} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+          <View style={{ height: 3, width: 40, borderRadius: 2, backgroundColor: accent, marginHorizontal: 18, marginBottom: 4 }} />
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 8 }}>
+            {items.length ? (
+              items.map((x) => (
+                <View key={x.label} style={styles.dRow}>
+                  <Text style={styles.dLabel}>{x.label}</Text>
+                  <Text style={styles.dValue} selectable>{x.value}</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={[styles.muted, { paddingVertical: 16 }]}>Không có thông tin chi tiết.</Text>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 // ───────────────────────── Màn chính ─────────────────────────
 const LecturerProcessScreen = () => {
   useTheme();
@@ -313,14 +355,30 @@ const LecturerProcessScreen = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ProcessRow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [detail, setDetail] = useState<ProcessRow | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Bộ lọc đầu danh sách: giá trị + lựa chọn theo từng mục (entity.key)
+  const [fvals, setFvals] = useState<Record<string, Record<string, string>>>({});
+  const [fopts, setFopts] = useState<Record<string, Record<string, DanhMucOption[]>>>({});
+  const [fpicker, setFpicker] = useState<ListFilter | null>(null);
+  const fvalsRef = useRef(fvals);
+  fvalsRef.current = fvals;
+
+  const missingFilter = (ent: ProcessEntity, vals: Record<string, string>) =>
+    (ent.filters || []).find((x) => x.required && !vals[x.param]);
 
   const load = useCallback(
-    async (ent: ProcessEntity, silent = false) => {
+    async (ent: ProcessEntity, silent = false, vals?: Record<string, string>) => {
       if (!silent) setLoading(true);
       setError(null);
+      const v = vals || fvalsRef.current[ent.key] || {};
       try {
-        const rows = await fetchProcessList(ent, chucNangId);
+        if (ent.filters?.some((x) => x.required && !v[x.param])) {
+          setData((p) => ({ ...p, [ent.key]: [] }));
+          return;
+        }
+        const rows = await fetchProcessList(ent, chucNangId, v);
         setData((p) => ({ ...p, [ent.key]: rows }));
       } catch (e: any) {
         setError(e?.message || 'Không tải được dữ liệu.');
@@ -337,8 +395,34 @@ const LecturerProcessScreen = () => {
       setLoading(false);
       return;
     }
+    if (entity.filters?.length && !fopts[entity.key]) {
+      // Tải lựa chọn của các bộ lọc trước, chọn sẵn mặc định rồi mới tải danh sách
+      setLoading(true);
+      (async () => {
+        const opts: Record<string, DanhMucOption[]> = {};
+        const vals: Record<string, string> = {};
+        await Promise.all(
+          (entity.filters || []).map(async (flt) => {
+            opts[flt.param] = await fetchFilterOptions(flt, chucNangId).catch(() => []);
+            if (flt.defaultFirst && opts[flt.param][0]) vals[flt.param] = opts[flt.param][0].id;
+          }),
+        );
+        setFopts((p) => ({ ...p, [entity.key]: opts }));
+        setFvals((p) => ({ ...p, [entity.key]: vals }));
+        load(entity, false, vals);
+      })();
+      return;
+    }
     load(entity);
   }, [entity, load]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pickFilter = (flt: ListFilter, id: string) => {
+    const vals = { ...(fvals[entity.key] || {}), [flt.param]: id };
+    setFvals((p) => ({ ...p, [entity.key]: vals }));
+    setFpicker(null);
+    setQuery('');
+    load(entity, false, vals);
+  };
 
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -372,7 +456,17 @@ const LecturerProcessScreen = () => {
     ]);
   };
 
-  const rows = data[entity.key] || [];
+  const allRows = data[entity.key] || [];
+  const readOnly = !!entity.readOnly;
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allRows;
+    return allRows.filter((r) =>
+      [...entity.titleKeys, ...entity.lines.flatMap((l) => l.keys)].some((k) =>
+        String(r[k] ?? '').toLowerCase().includes(q),
+      ),
+    );
+  }, [allRows, query, entity]);
 
   const renderCard = ({ item }: { item: ProcessRow }) => {
     const title = pick(item, entity.titleKeys) || 'Không có tiêu đề';
@@ -387,6 +481,10 @@ const LecturerProcessScreen = () => {
         activeOpacity={0.85}
         style={styles.card}
         onPress={() => {
+          if (readOnly) {
+            setDetail(item);
+            return;
+          }
           setEditing(item);
           setFormOpen(true);
         }}
@@ -395,9 +493,13 @@ const LecturerProcessScreen = () => {
         <View style={{ flex: 1 }}>
           <View style={styles.cardTop}>
             <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
-            <TouchableOpacity onPress={() => confirmDelete(item)} hitSlop={10} style={styles.cardMenu}>
-              <MaterialIcons name="delete-outline" size={20} color="#94A3B8" />
-            </TouchableOpacity>
+            {readOnly ? (
+              <MaterialIcons name="chevron-right" size={20} color="#CBD5E1" style={styles.cardMenu} />
+            ) : (
+              <TouchableOpacity onPress={() => confirmDelete(item)} hitSlop={10} style={styles.cardMenu}>
+                <MaterialIcons name="delete-outline" size={20} color="#94A3B8" />
+              </TouchableOpacity>
+            )}
           </View>
           {!!period && (
             <View style={[styles.periodChip, { backgroundColor: `${group.color}14` }]}>
@@ -436,7 +538,7 @@ const LecturerProcessScreen = () => {
               const on = i === tab;
               const n = data[e.key]?.length;
               return (
-                <TouchableOpacity key={e.key} onPress={() => setTab(i)} style={[styles.tab, on && styles.tabOn]}>
+                <TouchableOpacity key={e.key} onPress={() => { setTab(i); setQuery(''); }} style={[styles.tab, on && styles.tabOn]}>
                   <Text style={[styles.tabText, on && { color: group.color }]}>{e.title}</Text>
                   {n !== undefined && (
                     <View style={[styles.tabBadge, on && { backgroundColor: group.color }]}>
@@ -449,6 +551,29 @@ const LecturerProcessScreen = () => {
           </ScrollView>
         )}
       </LinearGradient>
+
+      {!!entity.filters?.length && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow} style={{ flexGrow: 0 }}>
+          {entity.filters.map((flt) => {
+            const val = fvals[entity.key]?.[flt.param] || '';
+            const name = (fopts[entity.key]?.[flt.param] || []).find((o) => o.id === val)?.ten;
+            return (
+              <TouchableOpacity
+                key={flt.param}
+                activeOpacity={0.8}
+                onPress={() => setFpicker(flt)}
+                style={[styles.filterChip, val ? { borderColor: group.color, backgroundColor: `${group.color}10` } : null]}
+              >
+                <Text style={styles.filterLabel}>{flt.label}</Text>
+                <Text style={[styles.filterValue, val ? { color: group.color } : null]} numberOfLines={1}>
+                  {name || (flt.required ? 'Chọn…' : 'Tất cả')}
+                </Text>
+                <MaterialIcons name="expand-more" size={18} color={val ? group.color : '#94A3B8'} />
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
 
       {loading ? (
         <View style={styles.center}>
@@ -479,21 +604,58 @@ const LecturerProcessScreen = () => {
               tintColor={group.color}
             />
           }
+          keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
-            rows.length ? <Text style={styles.countText}>{rows.length} bản ghi · chạm để xem / sửa</Text> : undefined
+            <View>
+              {!!entity.note && (
+                <View style={[styles.noteBox, { borderColor: `${group.color}40`, backgroundColor: `${group.color}0D` }]}>
+                  <MaterialIcons name="info-outline" size={16} color={group.color} />
+                  <Text style={styles.noteText}>{entity.note}</Text>
+                </View>
+              )}
+              {allRows.length > 6 && (
+                <View style={styles.listSearch}>
+                  <MaterialIcons name="search" size={18} color="#94A3B8" />
+                  <TextInput
+                    value={query}
+                    onChangeText={setQuery}
+                    placeholder={`Tìm trong ${entity.title.toLowerCase()}…`}
+                    placeholderTextColor="#94A3B8"
+                    style={styles.listSearchInput}
+                  />
+                  {!!query && (
+                    <TouchableOpacity onPress={() => setQuery('')} hitSlop={8}>
+                      <MaterialIcons name="close" size={18} color="#94A3B8" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+              {allRows.length ? (
+                <Text style={styles.countText}>
+                  {query ? `${rows.length}/${allRows.length}` : rows.length} bản ghi · {readOnly ? 'chạm để xem chi tiết' : 'chạm để xem / sửa'}
+                </Text>
+              ) : null}
+            </View>
           }
           ListEmptyComponent={
             <View style={styles.emptyBox}>
               <View style={[styles.emptyIcon, { backgroundColor: `${group.color}14` }]}>
                 <MaterialIcons name={group.icon} size={34} color={group.color} />
               </View>
-              <Text style={styles.emptyTitle}>Chưa có {entity.title.toLowerCase()}</Text>
-              <Text style={styles.muted}>Bấm nút + để thêm bản ghi đầu tiên.</Text>
+              <Text style={styles.emptyTitle}>
+                {missingFilter(entity, fvals[entity.key] || {})
+                  ? `Chọn ${missingFilter(entity, fvals[entity.key] || {})!.label.toLowerCase()} để xem dữ liệu`
+                  : query
+                    ? 'Không tìm thấy kết quả phù hợp'
+                    : `Chưa có ${entity.title.toLowerCase()}`}
+              </Text>
+              {!readOnly && !query && <Text style={styles.muted}>Bấm nút + để thêm bản ghi đầu tiên.</Text>}
             </View>
           }
         />
       )}
 
+      {!readOnly && (
       <TouchableOpacity
         activeOpacity={0.9}
         style={[styles.fab, { backgroundColor: group.color, bottom: insets.bottom + 20 }]}
@@ -505,6 +667,7 @@ const LecturerProcessScreen = () => {
         <MaterialIcons name="add" size={26} color="#fff" />
         <Text style={styles.fabText}>Thêm</Text>
       </TouchableOpacity>
+      )}
 
       {!!toast && (
         <View style={[styles.toast, { bottom: insets.bottom + 90 }]}>
@@ -512,6 +675,18 @@ const LecturerProcessScreen = () => {
           <Text style={styles.toastText}>{toast}</Text>
         </View>
       )}
+
+      <OptionSheet
+        visible={!!fpicker}
+        title={fpicker?.label || ''}
+        options={fpicker ? fopts[entity.key]?.[fpicker.param] || [] : []}
+        selectedId={fpicker ? fvals[entity.key]?.[fpicker.param] || '' : ''}
+        onSelect={(id) => fpicker && pickFilter(fpicker, id)}
+        onClose={() => setFpicker(null)}
+        accent={group.color}
+      />
+
+      <DetailSheet row={detail} entity={entity} accent={group.color} onClose={() => setDetail(null)} />
 
       <ProcessForm
         visible={formOpen}
@@ -548,6 +723,17 @@ const styles = createAdaptiveStyleSheet(StyleSheet.create({
   errorBig: { color: '#334155', marginTop: 10, textAlign: 'center', fontSize: 15 },
   retryBtn: { marginTop: 14, borderWidth: 1.5, paddingHorizontal: 20, paddingVertical: 9, borderRadius: 10 },
   countText: { color: '#64748B', fontSize: 12, marginBottom: 10 },
+  filterRow: { paddingHorizontal: 16, paddingTop: 12, gap: 8 },
+  filterChip: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: 300, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingLeft: 12, paddingRight: 8, height: 40 },
+  filterLabel: { color: '#64748B', fontSize: 12, fontWeight: '600' },
+  filterValue: { flexShrink: 1, color: '#0F172A', fontSize: 13.5, fontWeight: '700' },
+  noteBox: { flexDirection: 'row', gap: 8, borderWidth: 1, borderRadius: 12, padding: 10, marginBottom: 12, alignItems: 'flex-start' },
+  noteText: { flex: 1, color: '#334155', fontSize: 12.5, lineHeight: 18 },
+  listSearch: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', paddingHorizontal: 12, height: 42, marginBottom: 10 },
+  listSearchInput: { flex: 1, color: '#0F172A', fontSize: 14, paddingVertical: 0 },
+  dRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E2E8F0' },
+  dLabel: { color: '#64748B', fontSize: 12, fontWeight: '600', marginBottom: 3 },
+  dValue: { color: '#0F172A', fontSize: 14.5, lineHeight: 20 },
   card: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, paddingLeft: 0, marginBottom: 12, overflow: 'hidden', borderWidth: 1, borderColor: '#E2E8F0', shadowColor: '#0F172A', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
   cardStripe: { width: 4, borderRadius: 2, marginRight: 12, marginVertical: 2 },
   cardTop: { flexDirection: 'row', alignItems: 'flex-start' },
