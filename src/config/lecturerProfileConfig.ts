@@ -507,6 +507,6 @@ export function processGroupForMenuPath(duongDanFile?: string | null): ProcessGr
   const page = m?.[1];
   if (!page) return undefined;
   // Khớp cả "<module>/<trang>" (vd sanphamkhoahoc/detai) lẫn tên trang đơn (quatrinhcongtac)
-  const mod = /\/modules\/([a-z0-9_]+)\/html\//.exec(p)?.[1];
+  const mod = /(?:^|\/)modules\/([a-z0-9_]+)\/html\//.exec(p)?.[1];
   return (mod && findProcessGroup(`${mod}/${page}`)) || findProcessGroup(page);
 }

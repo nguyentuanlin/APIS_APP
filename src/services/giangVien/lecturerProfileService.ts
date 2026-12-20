@@ -12,7 +12,7 @@ import { callMh, getQuery, getUserId, UtilityApiError, MSG_LOAD_FAIL } from '../
 import { apiGet, apiMh, apiPost } from './lecturerApi';
 
 export type ProcessRow = Record<string, unknown> & { ID?: string };
-export type DanhMucOption = { id: string; ten: string };
+export type DanhMucOption = { id: string; ten: string; ma?: string };
 export type SaveResult = { success: boolean; message: string };
 
 const A_DANHMUC = 'CMS_DanhMucThuocTinh/LayDanhSachDuLieuTheoBangDM';
@@ -71,13 +71,13 @@ async function loadDanhMuc(ma: string): Promise<DanhMucOption[]> {
     const rows = Array.isArray(j.Data) ? j.Data : [];
     return rows.map((r) => ({ id: s(r.ID), ten: s(r.TEN) })).filter((x) => x.id);
   }
-  const j = await getQuery<Array<{ ID?: string; TEN?: string }>>(API_HOSTS.cms, A_DANHMUC, {
+  const j = await getQuery<Array<{ ID?: string; TEN?: string; MA?: string }>>(API_HOSTS.cms, A_DANHMUC, {
     strMaBangDanhMuc: ma,
     strTieuChiSapXep: '',
     dTrangThai: 1,
   });
   const rows = j.Success && Array.isArray(j.Data) ? j.Data : [];
-  return rows.map((r) => ({ id: s(r.ID), ten: s(r.TEN) })).filter((x) => x.id);
+  return rows.map((r) => ({ id: s(r.ID), ten: s(r.TEN), ma: s(r.MA) })).filter((x) => x.id);
 }
 
 /** Danh mục (cache theo phiên chạy app; lỗi thì không cache để lần sau thử lại). */

@@ -404,7 +404,11 @@ const LecturerProcessScreen = () => {
         await Promise.all(
           (entity.filters || []).map(async (flt) => {
             opts[flt.param] = await fetchFilterOptions(flt, chucNangId).catch(() => []);
-            if (flt.defaultFirst && opts[flt.param][0]) vals[flt.param] = opts[flt.param][0].id;
+            const byMa = flt.defaultMa
+              ? opts[flt.param].find((o) => (o.ma || '').toUpperCase() === flt.defaultMa!.toUpperCase())
+              : undefined;
+            if (byMa) vals[flt.param] = byMa.id;
+            else if (flt.defaultFirst && opts[flt.param][0]) vals[flt.param] = opts[flt.param][0].id;
           }),
         );
         setFopts((p) => ({ ...p, [entity.key]: opts }));
@@ -552,9 +556,10 @@ const LecturerProcessScreen = () => {
         )}
       </LinearGradient>
 
-      {!!entity.filters?.length && (
+      {!!entity.filters?.some((x) => !x.hidden || !fvals[entity.key]?.[x.param]) && fopts[entity.key] && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow} style={{ flexGrow: 0 }}>
-          {entity.filters.map((flt) => {
+          {/* Bộ lọc ẩn vẫn hiện nếu không tự chọn được giá trị (danh mục trường khác mã) */}
+          {entity.filters!.filter((x) => !x.hidden || !fvals[entity.key]?.[x.param]).map((flt) => {
             const val = fvals[entity.key]?.[flt.param] || '';
             const name = (fopts[entity.key]?.[flt.param] || []).find((o) => o.id === val)?.ten;
             return (

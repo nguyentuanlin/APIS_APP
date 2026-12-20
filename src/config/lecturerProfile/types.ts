@@ -54,6 +54,10 @@ export interface ListFilter {
   defaultFirst?: boolean;
   /** Phải chọn mới tải danh sách. */
   required?: boolean;
+  /** Tự chọn lựa chọn có mã (cột MA của danh mục) bằng giá trị này. */
+  defaultMa?: string;
+  /** Không hiện ô lọc (giá trị cố định chọn theo defaultMa / defaultFirst). */
+  hidden?: boolean;
 }
 
 export interface ProcessEntity {
